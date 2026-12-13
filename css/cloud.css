@@ -148,3 +148,17 @@
 .cl-chat-form textarea:focus { border-color: var(--moss); box-shadow: 0 0 0 3px rgba(106,150,52,.22); }
 .cl-chat-form .btn { padding: 10px 12px; }
 .cl-chat-sel select { max-width: 100%; }
+
+/* Сброс прогресса: кнопка слева снизу (положение уточняет placeReset в cloud.js) и окно с подтверждением и паролем */
+#resetDock { position: fixed; z-index: 15; left: 10.5px; bottom: 10.5px; width: 64px; padding: 8px; display: flex; justify-content: center; }
+#resetBtn { color: #ffb4a0; }
+#resetBtn:hover:not(:disabled) { background: rgba(197,83,64,.38); border-color: #ff9c84; color: #fff; }
+#resetBtn:disabled { opacity: .55; }
+@media (max-height: 820px) { #resetDock { padding: 6px 8px; } }
+.cl-rs-warn { display: flex; gap: 11px; align-items: flex-start; padding: 11px 12px; border: 1.5px solid rgba(165,58,43,.45); border-radius: 7px; background: rgba(165,58,43,.07); }
+.cl-rs-warn .cl-ico { width: 22px; height: 22px; flex: none; color: var(--wax); margin-top: 1px; }
+.cl-rs-warn p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink); font-weight: 500; }
+.cl-rs-warn b { font-weight: 800; }
+.cl-check { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; }
+.cl-check input { width: 17px; height: 17px; margin: 0; accent-color: var(--wax); cursor: pointer; }
+#rsSubmit:disabled { opacity: .5; cursor: not-allowed; filter: saturate(.6); }

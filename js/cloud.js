@@ -38,6 +38,8 @@ TE.Cloud = (function () {
     trash: P('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l.8 12.5h9.4L17.5 7"/><path d="M10 11v5"/><path d="M14 11v5"/>'),
     chat: P('<path d="M3.5 5h11v7.5h-6L5.5 15v-2.5h-2z"/><path d="M17 9.5h3.5V17H19v2.5L16 17h-5.5v-2.2"/>'),
     key: P('<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4"/><path d="M16 7l2.5 2.5"/>'),
+    reset: P('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>'),
+    warn: P('<path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4.5"/><path d="M12 17.2v.1"/>'),
   };
   const ico = (n) => '<span class="cl-ico">' + SVG[n] + '</span>';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -100,6 +102,7 @@ TE.Cloud = (function () {
 
   // ---- Облачное сохранение ----
   let game = null, pendingSave = null, autosave = false, saving = null, saveAgain = false;
+  let resetting = false;   // идёт сброс прогресса: никакие сохранения (автосейв, pagehide, keepalive) не должны вернуть старое состояние в облако
   let lastSig = '', dirty = false, firstDirtyAt = 0, lastChangeAt = 0, lastStep = null, lastSavedAt = 0, saveTimer = null;
   async function fetchCloudSave() {
     const res = await api('/rest/v1/game_saves?select=save_data,updated_at&user_id=eq.' + session.user.id, { headers: { Accept: 'application/json' } });
@@ -113,7 +116,7 @@ TE.Cloud = (function () {
     return JSON.stringify([snap.state, snap.quests, snap.buildings, snap.tiles, snap.fog], (k, v) => (k === 'prodProgress' || k === 'growT' || k === 'nextRun' || k === 'burnLeft') ? undefined : v);
   }
   async function saveNow(snap) {
-    if (!game || !autosave || !session) return false;
+    if (!game || !autosave || !session || resetting) return false;
     if (saving) { saveAgain = true; return saving; }
     snap = snap || game.snapshot();
     setCloudStatus('sync');
@@ -139,7 +142,7 @@ TE.Cloud = (function () {
     return ok;
   }
   function autosaveTick() {
-    if (!game || !autosave) return;
+    if (!game || !autosave || resetting) return;
     let snap;
     try { snap = game.snapshot(); } catch (e) { console.warn('[cloud] снимок не удался:', e); return; }
     const now = Date.now();
@@ -150,7 +153,7 @@ TE.Cloud = (function () {
     if (dirty && !saving && (now - lastChangeAt >= 4000 || now - firstDirtyAt >= 15000)) saveNow(snap);
   }
   function saveOnLeave() {
-    if (!game || !autosave || !session || !dirty) return;
+    if (!game || !autosave || !session || !dirty || resetting) return;
     try {
       const body = JSON.stringify(saveRow(game.snapshot()));
       if (body.length > 60000) { saveNow(); return; }   // keepalive ограничен 64 КБ
@@ -271,6 +274,136 @@ TE.Cloud = (function () {
     placeDock();
     addEventListener('resize', placeDock);
     setCloudStatus('idle');
+    buildResetDock();
+  }
+
+  // ---- Сброс прогресса (кнопка слева снизу, подтверждение + пароль аккаунта) ----
+  let resetDock = null;
+  function buildResetDock() {
+    resetDock = el('<div id="resetDock" class="wood"><button id="resetBtn" class="btn btn-icon cl-dbtn" type="button" title="Сбросить прогресс" aria-label="Сбросить прогресс">' + ico('reset') + '</button></div>');
+    document.body.appendChild(resetDock);
+    stopMapEvents(resetDock);
+    resetDock.querySelector('#resetBtn').addEventListener('click', openReset);
+    const later = () => { placeReset(); setTimeout(placeReset, 220); setTimeout(placeReset, 460); };   // панель «Магазина» сворачивается с анимацией .38 с
+    addEventListener('resize', later);
+    const watch = (id, attrs) => { const n = document.getElementById(id); if (n) new MutationObserver(later).observe(n, { attributes: true, attributeFilter: attrs }); return n; };
+    watch('panel', ['class', 'hidden', 'style']); watch('infoCard', ['hidden', 'class']); watch('zoomCtl', ['class', 'style']);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => placeReset()); ['panel', 'infoCard', 'cloudDock'].forEach(id => { const n = document.getElementById(id); if (n) ro.observe(n); }); }
+    later();
+  }
+  // Слева снизу; если развёрнута нижняя панель — над ней; если под панелью аккаунта нет места (низкие экраны) — справа от её низа, не заходя на карточку здания
+  function placeReset() {
+    if (!resetDock) return;
+    const GAP = 8, H = innerHeight;
+    const me = resetDock.getBoundingClientRect(), h = me.height || 62, w = me.width || 64;
+    const panel = document.getElementById('panel');
+    const pr = panel && !panel.classList.contains('is-collapsed') && getComputedStyle(panel).display !== 'none' ? panel.getBoundingClientRect() : null;
+    const floor = pr && pr.height && pr.top < H ? pr.top - GAP : H - 10.5;   // нижняя граница кнопки
+    let left = 10.5, top = floor - h;
+    const dr = dock ? dock.getBoundingClientRect() : null;
+    if (dr && dr.height && top < dr.bottom + GAP) {
+      left = dr.right + GAP; top = Math.min(dr.bottom - h, floor - h);
+      const ic = document.getElementById('infoCard');
+      if (ic && !ic.hidden) {
+        const r = ic.getBoundingClientRect();
+        if (r.width && r.left < left + w && r.right > left && r.top < top + h && r.bottom > top) left = r.right + GAP;
+      }
+    }
+    resetDock.style.left = Math.round(left * 2) / 2 + 'px';
+    resetDock.style.top = Math.round(top) + 'px';
+    resetDock.style.bottom = 'auto';
+  }
+  function openReset() {
+    if (!session || resetting) return;
+    const u = session.username;
+    const m = openModal('resetModal', 'Сброс прогресса', 'warn',
+      '<form id="rsForm" class="cl-form" novalidate autocomplete="on">' +
+      '<div class="cl-rs-warn">' + ico('reset') + '<p>Весь игровой прогресс аккаунта <b>' + esc(u) + '</b> (здания, ресурсы, обучение и облачное сохранение) будет удалён без возможности восстановления. Ваши обращения и переписка с администратором сохранятся.</p></div>' +
+      '<input type="text" name="username" autocomplete="username" value="' + esc(u) + '" hidden readonly>' +
+      '<label class="cl-check"><input id="rsConfirm" type="checkbox"><span>Подтверждаю полный сброс прогресса</span></label>' +
+      '<label class="cl-field"><span>Пароль</span><input id="rsPass" name="password" type="password" autocomplete="current-password" placeholder="Пароль от аккаунта" required></label>' +
+      '<div id="rsErr" class="cl-err" role="alert"></div>' +
+      '<footer class="cl-mfoot"><span class="cl-ctx">После сброса игра начнётся заново с первого шага.</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm cl-ghost" data-close>Отмена</button>' +
+      '<button id="rsSubmit" type="submit" class="btn btn-danger btn-sm" disabled>' + ico('reset') + '<span>Сбросить прогресс</span></button></footer>' +
+      '</form>');
+    const chk = m.querySelector('#rsConfirm'), pass = m.querySelector('#rsPass'), btn = m.querySelector('#rsSubmit'), err = m.querySelector('#rsErr');
+    const label = btn.innerHTML;
+    let busy = false;
+    const sync = () => { btn.disabled = busy || !chk.checked || !pass.value; };
+    chk.addEventListener('change', () => { err.textContent = ''; sync(); });
+    pass.addEventListener('input', () => { err.textContent = ''; sync(); });
+    const setBusy = (on, text) => {
+      busy = on; m.dataset.locked = on ? '1' : '';
+      chk.disabled = on; pass.disabled = on;
+      m.querySelectorAll('[data-close]').forEach(b => { b.disabled = on; });
+      btn.innerHTML = on ? ico('spin') + '<span>' + esc(text) + '</span>' : label;
+      sync();
+    };
+    m.querySelector('#rsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy || resetting) return;
+      if (!chk.checked) { err.textContent = 'Отметьте подтверждение сброса.'; return; }
+      if (!pass.value) { err.textContent = 'Введите пароль от аккаунта.'; pass.focus(); return; }
+      err.textContent = '';
+      setBusy(true, 'Проверяем пароль…');
+      const res = await resetProgress(pass.value, (t) => setBusy(true, t));
+      if (res !== true) {
+        setBusy(false);
+        err.textContent = res;
+        if (res === 'Неверный пароль') { pass.value = ''; sync(); pass.focus(); }
+      }
+    });
+    setTimeout(() => pass.focus(), 30);
+  }
+  // true — сохранение удалено и страница перезагружается; иначе текст ошибки (ничего не сброшено)
+  async function resetProgress(password, onStage) {
+    if (!session || resetting) return 'Сброс уже выполняется.';
+    const uid = session.user.id;
+    const email = (session.user.email || (session.username.toLowerCase() + EMAIL_DOMAIN)).toLowerCase();
+    // 1) пароль — напрямую в Supabase Auth; неверный пароль ничего не трогает
+    let fresh;
+    try {
+      fresh = await authPost('password', { email, password });
+    } catch (e) {
+      if (e.status === 400 || e.status === 401 || e.code === 'invalid_credentials') return 'Неверный пароль';
+      if (e instanceof TypeError) return 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.';
+      if (e.status === 429) return 'Слишком много попыток. Подождите минуту.';
+      return 'Не удалось проверить пароль: ' + e.message;
+    }
+    if (!fresh || !fresh.user || fresh.user.id !== uid) return 'Неверный пароль';
+    // 2) с этого момента никакое сохранение старого состояния не уйдёт в облако
+    resetting = true;
+    writeSession(fresh);   // свежие токены из проверки пароля — после перезагрузки вход сохранится
+    const wasAutosave = autosave;
+    autosave = false; saveAgain = false;
+    if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
+    if (dock) dock.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    if (resetDock) resetDock.querySelector('#resetBtn').disabled = true;
+    if (saving) { try { await saving; } catch (e) { /* уже залогировано */ } }   // ждём сохранение, ушедшее до проверки пароля, иначе оно ляжет после удаления
+    onStage && onStage('Сбрасываем прогресс…');
+    // 3) удаляем только своё облачное сохранение и убеждаемся, что строки нет
+    try {
+      const del = await api('/rest/v1/game_saves?user_id=eq.' + uid, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      if (del.status !== 200 && del.status !== 204) throw new Error('HTTP ' + del.status);
+      const chkRes = await api('/rest/v1/game_saves?select=user_id&user_id=eq.' + uid, { headers: { Accept: 'application/json' } });
+      const rows = await chkRes.json();
+      if (rows && rows.length) throw new Error('сохранение осталось в облаке');
+    } catch (e) {
+      console.warn('[cloud] сброс не удался:', e.message);
+      resetting = false;
+      autosave = wasAutosave;
+      if (autosave && !saveTimer) { dirty = true; firstDirtyAt = Date.now(); saveTimer = setInterval(autosaveTick, 1500); }
+      if (dock) dock.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      if (resetDock) resetDock.querySelector('#resetBtn').disabled = false;
+      return 'Не удалось сбросить прогресс: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message) + '. Прогресс не тронут.';
+    }
+    // 4) игра больше не считается; перезагрузка — вход сохранён, партия начнётся с первого шага
+    if (game && game.stopLoop) { try { game.stopLoop(); } catch (e) { /* перезагружаемся */ } }
+    onStage && onStage('Начинаем заново…');
+    try { sessionStorage.setItem('te_reset_done', '1'); } catch (e) { /* без тоста */ }
+    location.reload();
+    return true;
   }
   function placeDock() {
     if (!dock) return;
@@ -294,6 +427,7 @@ TE.Cloud = (function () {
     b.dataset.state = kind;
   }
   async function logout() {
+    if (resetting) return;
     const btn = dock && dock.querySelector('#logoutBtn');
     if (btn) btn.disabled = true;
     if (game && game.stopLoop) game.stopLoop();   // игра перестаёт считаться (rAF и фоновый тикер), дальше — финальное сохранение
@@ -330,6 +464,7 @@ TE.Cloud = (function () {
     }
     pendingSave = null;
     autosave = true;
+    try { if (sessionStorage.getItem('te_reset_done')) { sessionStorage.removeItem('te_reset_done'); if (game.showToast) game.showToast('Прогресс сброшен', 'success', 'Аккаунт «' + session.username + '»: новая игра с первого шага.'); } } catch (e) { /* без тоста */ }
     try { const s0 = game.snapshot(); lastSig = sigOf(s0); lastStep = s0.step; } catch (e) { /* первый тик посчитает */ }
     if (!lastSavedAt) { dirty = true; firstDirtyAt = Date.now() - 12000; }   // новая партия — первое сохранение через пару секунд
     saveTimer = setInterval(autosaveTick, 1500);
@@ -355,6 +490,7 @@ TE.Cloud = (function () {
   function closeModal(id) {
     const m = document.getElementById(id);
     if (!m) return;
+    if (m.dataset.locked === '1') return;   // идёт сброс прогресса — окно не закрывается
     m.remove();
     if (modalHooks[id]) { modalHooks[id](); delete modalHooks[id]; }
   }
@@ -757,7 +893,8 @@ TE.Cloud = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   return {
-    ready, attach, tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin,
+    ready, attach, tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin, openReset,
+    get resetting() { return resetting; },
     get session() { return session ? { username: session.username, role: session.role, userId: session.user.id } : null; },
   };
 })();
