@@ -6,7 +6,12 @@
 
 .cl-overlay { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; padding: 16px;
   background: radial-gradient(120% 100% at 50% 30%, rgba(23,31,24,.72), rgba(10,14,10,.9)); backdrop-filter: blur(3px); }
-#authOverlay { z-index: 200; background: radial-gradient(120% 100% at 50% 30%, #243225 0%, #121912 70%); }
+#authOverlay { z-index: 9999; background: radial-gradient(120% 100% at 50% 30%, #243225 0%, #121912 70%); transition: opacity .35s ease; }
+#authOverlay.is-hiding { opacity: 0; pointer-events: none; }
+.cl-boot-card.is-failed .cl-boot-text { color: var(--bad); }
+.cl-boot-btns { display: flex; gap: 8px; justify-content: center; }
+.cl-boot-btns:not(:has(button:not([hidden]))) { display: none; }
+.cl-boot-btns .btn-ghost { color: var(--ink); border-color: var(--parch-edge); }
 .cl-overlay input, .cl-overlay textarea, .cl-overlay select { user-select: text; -webkit-user-select: text; }
 
 /* Окно входа */

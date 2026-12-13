@@ -2,11 +2,29 @@
 <html lang="ru"><head><meta charset="utf-8"><title>Timber Empire — Эпоха 1: Гильдии и Ремесло</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
+<style id="bootCritical">/* Экран загрузки до прихода css и assets_data.js (17 МБ): только зелёный фон и карточка */
+#authOverlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(120% 100% at 50% 30%,#243225 0%,#121912 70%);transition:opacity .35s ease}
+#authOverlay.is-hiding{opacity:0;pointer-events:none}
+.cl-boot-card{box-sizing:border-box;width:min(340px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;color:#3a2714;background:radial-gradient(120% 90% at 30% 15%,#f8ecd2 0%,#efdcb3 55%,#e2c792 100%);border:1.5px solid #b48a52;border-radius:7px;box-shadow:inset 0 0 19px rgba(150,100,40,.28),0 3.5px 8.5px rgba(25,12,3,.35);font-family:'Alegreya Sans','Segoe UI',sans-serif}
+.cl-boot-card[hidden]{display:none!important}
+.cl-boot-logo{width:48px;height:48px;border-radius:10px;display:grid;place-items:center;color:#f2e3c0;background:linear-gradient(180deg,#7a4c25,#573418);border:2px solid #22130a}
+.cl-boot-logo svg{width:28px;height:28px;display:block}
+.cl-boot-title{font-family:'Kurale',Georgia,serif;font-size:22px;font-weight:400;color:#3b2210;margin:0;line-height:1.1}
+.cl-boot-sub{font-size:12.5px;color:#6e5436;margin-top:-6px}
+.cl-boot-text{font-size:13.5px;font-weight:700;color:#3a2714}
+.cl-boot-bar{width:100%;height:6px;border-radius:3px;background:rgba(110,69,34,.18);overflow:hidden;position:relative}
+.cl-boot-bar::after{content:'';position:absolute;top:0;bottom:0;left:-40%;width:40%;border-radius:3px;background:linear-gradient(90deg,#86b244,#6a9634);animation:clBootBar 1.15s ease-in-out infinite}
+@keyframes clBootBar{to{left:100%}}
+</style>
 <!-- Интерфейс: вариант A «Дерево и пергамент». Шрифты OFL встроены (css/fonts.css), иконки — js/icons_data.js -->
 <link rel="stylesheet" href="css/fonts.css?v=20261207-e2p2">
 <link rel="stylesheet" href="css/ui.css?v=20261207-e2p2">
-<link rel="stylesheet" href="css/cloud.css?v=20261213-chat">
+<link rel="stylesheet" href="css/cloud.css?v=20261213-boot">
 </head><body>
+<!-- Экран загрузки: виден с первого кадра, пока грузятся assets_data.js и скрипты; js/cloud.js превращает его в окно входа и убирает после первого кадра игры -->
+<div id="authOverlay" class="cl-overlay cl-boot" role="status" aria-live="polite">
+  <div id="authBusy" class="cl-boot-card"><span class="cl-boot-logo"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l5 6.5h-2.6L18 14h-3l3.5 4.5h-13L9 14H6l3.6-4.5H7z"/><path d="M12 18.5V21"/></svg></span><h2 class="cl-boot-title">Timber Empire</h2><span class="cl-boot-sub">Эпоха 1 · Гильдии и Ремесло</span><span id="authBusyText" class="cl-boot-text">Загрузка игры…</span><span class="cl-boot-bar"></span></div>
+</div>
 <canvas id="c"></canvas>
 
 <!-- Верхняя полоса: бренд, эпоха, ресурсы с лимитом склада -->
@@ -33,7 +51,7 @@
   <div id="qReward" class="q-reward"></div>
   <div class="q-actions">
     <button id="qReplayDialog" class="btn btn-secondary btn-sm" title="Открыть наставление мастера Торвальда" data-iconize>{i:chat} Слово Торвальда</button>
-    <button id="qDebug" class="btn btn-debug btn-sm" title="Отладка: мгновенно выполнить текущий шаг обучения" data-iconize>{i:skip} Пропустить шаг</button>
+    <button id="qDebug" class="btn btn-debug btn-sm" hidden title="Отладка: мгновенно выполнить текущий шаг обучения" data-iconize>{i:skip} Пропустить шаг</button>
   </div>
 </section>
 
@@ -103,6 +121,6 @@
 <script src="js/windows/defs.js?v=20261207-e2p2"></script>
 <script src="js/logistics.js?v=20261207-e2p2"></script>
 <!-- Вход, облачное сохранение, обращения, панель Admin (Supabase) — до main.js -->
-<script src="js/cloud.js?v=20261213-chat"></script>
-<script src="js/main.js?v=20261213-chat"></script>
+<script src="js/cloud.js?v=20261213-boot"></script>
+<script src="js/main.js?v=20261213-boot"></script>
 </body></html>

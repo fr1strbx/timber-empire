@@ -165,21 +165,30 @@ TE.Cloud = (function () {
   let readyResolve;
   const ready = new Promise(res => { readyResolve = res; });
   let overlay = null;
+  const BOOT_LOGO = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l5 6.5h-2.6L18 14h-3l3.5 4.5h-13L9 14H6l3.6-4.5H7z"/><path d="M12 18.5V21"/></svg>';
+  function busyCardHTML(text) {
+    return '<div id="authBusy" class="cl-boot-card"><span class="cl-boot-logo">' + BOOT_LOGO + '</span><h2 class="cl-boot-title">Timber Empire</h2><span class="cl-boot-sub">Эпоха 1 · Гильдии и Ремесло</span>' +
+      '<span id="authBusyText" class="cl-boot-text">' + esc(text) + '</span><span class="cl-boot-bar"></span>' +
+      '<span class="cl-boot-btns"><button id="authRetry" class="btn btn-secondary btn-sm" type="button" hidden>' + ico('refresh') + '<span>Повторить</span></button>' +
+      '<button id="authOut" class="btn btn-ghost btn-sm" type="button" hidden>' + ico('logout') + '<span>Выйти</span></button></span></div>';
+  }
+  // Экран загрузки #authOverlay уже есть в index.html (виден с первого кадра) — переиспользуем его, без пересоздания
   function buildLogin() {
-    overlay = el('<div id="authOverlay" class="cl-overlay">' +
-      '<form id="authForm" class="cl-auth paper" autocomplete="on" novalidate>' +
-      '<header class="cl-auth-head"><span class="cl-auth-logo">' + SVG.key + '</span><div><h2>Timber Empire</h2><span>Вход в тестовую сборку</span></div></header>' +
+    overlay = document.getElementById('authOverlay');
+    if (!overlay) { overlay = el('<div id="authOverlay" class="cl-overlay cl-boot"></div>'); document.body.insertBefore(overlay, document.body.firstChild); }
+    const cur = overlay.querySelector('#authBusyText');
+    const formHTML = '<form id="authForm" class="cl-auth paper" autocomplete="on" novalidate hidden>' +
+      '<header class="cl-auth-head"><span class="cl-auth-logo">' + BOOT_LOGO + '</span><div><h2>Timber Empire</h2><span>Вход в тестовую сборку</span></div></header>' +
       '<label class="cl-field"><span>Логин</span><input id="authLogin" name="username" autocomplete="username" spellcheck="false" autocapitalize="off"></label>' +
       '<label class="cl-field"><span>Пароль</span><input id="authPass" name="password" type="password" autocomplete="current-password"></label>' +
       '<div id="authErr" class="cl-err" role="alert"></div>' +
       '<button id="authSubmit" class="btn btn-primary cl-auth-btn" type="submit">' + ico('login') + '<span>Войти</span></button>' +
       '<p class="cl-auth-note">Прогресс сохраняется в облаке и привязан к аккаунту.</p>' +
-      '</form>' +
-      '<div id="authBusy" class="cl-busy paper" hidden>' + ico('spin') + '<span id="authBusyText">Загрузка…</span>' +
-      '<button id="authRetry" class="btn btn-secondary btn-sm" type="button" hidden>' + ico('refresh') + '<span>Повторить</span></button>' +
-      '<button id="authOut" class="btn btn-ghost btn-sm" type="button" hidden>' + ico('logout') + '<span>Выйти</span></button></div>' +
-      '</div>');
-    document.body.appendChild(overlay);
+      '</form>';
+    overlay.insertAdjacentHTML('afterbegin', formHTML);
+    const old = overlay.querySelector('#authBusy');
+    const fresh = el(busyCardHTML(cur ? cur.textContent : 'Загрузка игры…'));
+    if (old) old.replaceWith(fresh); else overlay.appendChild(fresh);
     stopMapEvents(overlay);
     const form = overlay.querySelector('#authForm');
     form.addEventListener('submit', async (e) => {
@@ -213,6 +222,7 @@ TE.Cloud = (function () {
     overlay.querySelector('#authForm').hidden = true;
     const b = overlay.querySelector('#authBusy');
     b.hidden = false; b.classList.toggle('is-failed', !!failed);
+    const bar = b.querySelector('.cl-boot-bar'); if (bar) bar.hidden = !!failed;
     overlay.querySelector('#authBusyText').textContent = text;
     overlay.querySelector('#authRetry').hidden = !failed;
     overlay.querySelector('#authOut').hidden = !failed;
@@ -228,15 +238,16 @@ TE.Cloud = (function () {
       return;   // без загрузки игру не стартуем, чтобы не затереть облачный прогресс новой партией
     }
     applyRoleGating();
-    overlay.remove(); overlay = null;
+    showBusy('Загрузка мира…');
     buildDock();
-    readyResolve();
+    readyResolve();   // main.js строит мир; экран загрузки убирает attach() после первого кадра
   }
 
   // ---- Права: «Пропустить шаг» и панель администратора только у Admin ----
   function applyRoleGating() {
     document.body.classList.toggle('cl-admin', isAdmin());
     if (!isAdmin()) document.querySelectorAll('#qDebug, .btn-debug').forEach(n => n.remove());
+    else document.querySelectorAll('#qDebug').forEach(n => { n.hidden = false; });
   }
 
   // ---- Панель аккаунта в интерфейсе ----
@@ -293,8 +304,16 @@ TE.Cloud = (function () {
   }
 
   // ---- Подключение к игре (вызывает main.js) ----
+  function hideOverlay() {
+    if (!overlay) return;
+    const o = overlay; overlay = null;
+    o.classList.add('is-hiding');
+    setTimeout(() => o.remove(), 400);
+  }
   function attach(g) {
     game = g;
+    // экран загрузки — до первого нарисованного кадра (main.js запускает цикл сразу после attach)
+    requestAnimationFrame(() => requestAnimationFrame(hideOverlay));
     let restoredOk = true;
     if (pendingSave) {
       try { restoredOk = !!game.restore(pendingSave); } catch (e) { console.error('[cloud] восстановление не удалось:', e); restoredOk = false; }
