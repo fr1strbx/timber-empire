@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Timber Empire — Эпоха 1: Гильдии и Ремесло</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<!-- Интерфейс: вариант A «Дерево и пергамент». Шрифты OFL встроены (css/fonts.css), иконки — js/icons_data.js -->
+<link rel="stylesheet" href="css/fonts.css?v=20261207-e2p2">
+<link rel="stylesheet" href="css/ui.css?v=20261207-e2p2">
+</head><body>
+<canvas id="c"></canvas>
+
+<!-- Верхняя полоса: бренд, эпоха, ресурсы с лимитом склада -->
+<header id="resbar" class="wood nails"></header>
+
+<!-- Масштаб -->
+<div id="zoomCtl" class="wood">
+  <button id="zoomOut" class="btn btn-icon" title="Отдалить (−)" data-iconize>{i:minus}</button>
+  <button id="zoomReset" class="z-val" title="Сбросить масштаб"><span id="zoomPct">60%</span></button>
+  <button id="zoomIn" class="btn btn-icon" title="Приблизить (+)" data-iconize>{i:plus}</button>
+  <button id="zoomHome" class="btn btn-icon" title="К штабу (Хижина лесника)" data-iconize>{i:home}</button>
+</div>
+
+<!-- Поручение гильдии -->
+<section id="quest" class="paper">
+  <header class="q-head">
+    <span class="q-badge" data-iconize>{i:scroll} Поручение гильдии</span>
+    <span id="qStep" class="q-step"></span>
+    <button id="qToggle" class="icon-btn" title="Свернуть поручение"></button>
+  </header>
+  <h3 id="qTitle" class="q-title"></h3>
+  <p id="qHint" class="q-hint"></p>
+  <ul id="qList" class="q-list"></ul>
+  <div id="qReward" class="q-reward"></div>
+  <div class="q-actions">
+    <button id="qReplayDialog" class="btn btn-secondary btn-sm" title="Открыть наставление мастера Торвальда" data-iconize>{i:chat} Слово Торвальда</button>
+    <button id="qDebug" class="btn btn-debug btn-sm" title="Отладка: мгновенно выполнить текущий шаг обучения" data-iconize>{i:skip} Пропустить шаг</button>
+  </div>
+</section>
+
+<!-- Карточка выбранного здания -->
+<section id="infoCard" class="paper" hidden></section>
+
+<!-- Полоса режима стройки -->
+<div id="buildHint" class="wood" hidden></div>
+
+<!-- Сообщения и подсказки -->
+<div id="toast" class="paper" role="status" aria-live="polite"></div>
+<div id="tooltip" class="wood" role="tooltip"></div>
+<div id="tutorArrow" hidden><i class="ta-pointer"></i><span id="tutorArrowStem" hidden></span><span id="tutorArrowText"></span></div>
+
+<!-- Диалоговое окно Торвальда (ЛКМ по окну — допечатать / следующая реплика; кнопки дублируют) -->
+<div id="winRoot" hidden></div>
+
+<div id="torvaldModal" class="hidden">
+  <div class="tv-portrait"><img id="torvaldAvatar" alt="Торвальд"></div>
+  <div class="tv-main paper">
+    <header class="tv-head">
+      <div><h3 class="tv-name">Мастер Торвальд</h3><span class="tv-role">Старейшина лесной гильдии</span></div>
+      <span id="torvaldStepTag" class="tv-step">Реплика 1 из 2</span>
+    </header>
+    <p class="tv-text"><span id="torvaldText"></span><span id="torvaldCursor"></span></p>
+    <footer class="tv-foot">
+      <span id="torvaldSubInfo" class="tv-sub">Наставление мастера гильдии</span>
+      <span class="tv-btns">
+        <button id="tvSkip" class="btn btn-ghost btn-sm" title="Закрыть все реплики">Пропустить</button>
+        <button id="tvNext" class="btn btn-primary btn-sm">Дальше</button>
+      </span>
+    </footer>
+    <span id="torvaldClickHint" class="tv-hint"></span>
+  </div>
+</div>
+
+<!-- Нижняя панель: Строительство / Технологии / Торговля -->
+<button id="shopOpenBtn" class="wood nails" hidden title="Развернуть магазин и управление гильдией" data-iconize>{i:market}<span>Магазин</span>{i:chevron_up}</button>
+<section id="panel" class="wood nails tab-build">
+  <header class="p-head">
+    <nav class="p-tabs">
+      <button class="tab is-active" data-tab="build" data-iconize>{i:hammer} Строительство</button>
+      <button class="tab" data-tab="tech" data-iconize>{i:book} Технологии</button>
+      <button class="tab" data-tab="trade" data-iconize>{i:scales} Торговля и тракт</button>
+    </nav>
+    <div class="p-tools">
+      <button id="cancelBuild" class="btn btn-danger btn-sm" hidden title="Отменить постройку (Esc)" data-iconize>{i:close} Отменить постройку</button>
+      <kbd id="cancelKbd" hidden>Esc</kbd>
+      <button id="togglePanelBtn" class="btn btn-ghost btn-sm" aria-expanded="true">Свернуть</button>
+    </div>
+  </header>
+  <nav id="subTabs" class="p-subtabs"></nav>
+  <div id="tabBody" class="p-body"></div>
+</section>
+
+<script src="assets_data.js?v=20261207-e2p2"></script>
+<script src="js/icons_data.js?v=20261207-e2p2"></script>
+<script src="js/config.js?v=20261207-e2p2"></script>
+<script src="js/rng.js?v=20261207-e2p2"></script>
+<script src="js/mapgen.js?v=20261207-e2p2"></script>
+<script src="js/fog.js?v=20261207-e2p2"></script>
+<script src="js/assets.js?v=20261207-e2p2"></script>
+<script src="js/render.js?v=20261207-e2p2"></script>
+<script src="js/ui.js?v=20261207-e2p2"></script>
+<script src="js/windows/widgets.js?v=20261207-e2p2"></script>
+<script src="js/windows/core.js?v=20261207-e2p2"></script>
+<script src="js/windows/defs.js?v=20261207-e2p2"></script>
+<script src="js/logistics.js?v=20261207-e2p2"></script>
+<script src="js/main.js?v=20261207-e2p2"></script>
+</body></html>
