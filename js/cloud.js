@@ -35,6 +35,8 @@ TE.Cloud = (function () {
     inbox: P('<path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h4.5l1.2 2.4h4.6l1.2-2.4H20"/>'),
     skip: P('<path d="M5 6l7 6-7 6z"/><path d="M13 6l7 6-7 6"/>'),
     spin: P('<path d="M12 3a9 9 0 1 0 9 9"/>', ' class="cl-spin"'),
+    trash: P('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l.8 12.5h9.4L17.5 7"/><path d="M10 11v5"/><path d="M14 11v5"/>'),
+    chat: P('<path d="M3.5 5h11v7.5h-6L5.5 15v-2.5h-2z"/><path d="M17 9.5h3.5V17H19v2.5L16 17h-5.5v-2.2"/>'),
     key: P('<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4"/><path d="M16 7l2.5 2.5"/>'),
   };
   const ico = (n) => '<span class="cl-ico">' + SVG[n] + '</span>';
@@ -244,6 +246,7 @@ TE.Cloud = (function () {
       '<div class="cl-user" title="Аккаунт: ' + esc(session.username) + (isAdmin() ? ' (администратор)' : ' (тестировщик)') + '">' + ico('user') + '<span class="cl-uname">' + esc(session.username) + '</span></div>' +
       '<button id="cloudStatus" class="btn btn-icon cl-dbtn" title="Облачное сохранение">' + ico('cloud') + '</button>' +
       '<button id="feedbackBtn" class="btn btn-icon cl-dbtn" title="Жалобы и предложения">' + ico('message') + '</button>' +
+      (!isAdmin() ? '<button id="chatBtn" class="btn btn-icon cl-dbtn" title="Диалог с администратором" hidden>' + ico('chat') + '<b id="chatBadge" class="cl-badge" hidden>0</b></button>' : '') +
       (isAdmin() ? '<button id="adminBtn" class="btn btn-icon cl-dbtn" title="Панель администратора">' + ico('shield') + '<b id="adminBadge" class="cl-badge" hidden>0</b></button>' : '') +
       '<button id="logoutBtn" class="btn btn-icon cl-dbtn" title="Выйти (прогресс сохранится)">' + ico('logout') + '</button>' +
       '</div>');
@@ -253,6 +256,7 @@ TE.Cloud = (function () {
     dock.querySelector('#feedbackBtn').addEventListener('click', openFeedback);
     dock.querySelector('#logoutBtn').addEventListener('click', logout);
     if (isAdmin()) dock.querySelector('#adminBtn').addEventListener('click', () => openAdmin('res'));
+    else dock.querySelector('#chatBtn').addEventListener('click', openPlayerChat);
     placeDock();
     addEventListener('resize', placeDock);
     setCloudStatus('idle');
@@ -310,7 +314,8 @@ TE.Cloud = (function () {
     saveTimer = setInterval(autosaveTick, 1500);
     addEventListener('pagehide', saveOnLeave);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeave(); });
-    if (isAdmin()) { refreshNewCount(); setInterval(refreshNewCount, 60000); }
+    if (isAdmin()) { refreshNewCount(); setInterval(refreshNewCount, 20000); }
+    else { pollChat(); setInterval(pollChat, 15000); }
   }
 
   // ---- Общие модальные окна ----
@@ -458,10 +463,14 @@ TE.Cloud = (function () {
   async function refreshNewCount() {
     if (!isAdmin()) return;
     try {
-      const res = await api('/rest/v1/feedback_reports?select=id&status=eq.new', { headers: { Accept: 'application/json' } });
-      newCount = (await res.json()).length;
+      const H = { headers: { Accept: 'application/json' } };
+      const [r1, r2] = await Promise.all([
+        api('/rest/v1/feedback_reports?select=id&status=eq.new', H),
+        api('/rest/v1/feedback_messages?select=id&sender_role=eq.tester&read_by_admin=eq.false', H),
+      ]);
+      newCount = (await r1.json()).length + (await r2.json()).length;
       const b = document.getElementById('adminBadge');
-      if (b) { b.textContent = newCount > 99 ? '99+' : String(newCount); b.hidden = !newCount; }
+      if (b) { b.textContent = newCount > 99 ? '99+' : String(newCount); b.hidden = !newCount; b.title = 'Новые обращения и ответы игроков'; }
       const tb = document.getElementById('admTabBadge');
       if (tb) { tb.textContent = String(newCount); tb.hidden = !newCount; }
     } catch (e) { /* бейдж обновится позже */ }
@@ -525,10 +534,12 @@ TE.Cloud = (function () {
     body.innerHTML = '<div class="cl-fb-top"><span id="fbCount">Загрузка…</span><button id="fbRefresh" class="btn btn-secondary btn-sm">' + ico('refresh') + '<span>Обновить</span></button></div><div id="fbList" class="cl-fb-list"></div>';
     body.querySelector('#fbRefresh').addEventListener('click', () => renderReports(body));
     const list = body.querySelector('#fbList'), count = body.querySelector('#fbCount');
-    let rows;
+    let rows; const msgStat = {};
     try {
       const res = await api('/rest/v1/feedback_reports?select=*&order=created_at.desc', { headers: { Accept: 'application/json' } });
       rows = await res.json();
+      const mres = await api('/rest/v1/feedback_messages?select=report_id,sender_role,read_by_admin', { headers: { Accept: 'application/json' } });
+      (await mres.json()).forEach(m => { const c = msgStat[m.report_id] || (msgStat[m.report_id] = { n: 0, unread: 0 }); c.n++; if (m.sender_role === 'tester' && !m.read_by_admin) c.unread++; });
     } catch (e) { count.textContent = 'Не удалось загрузить обращения: ' + e.message; return; }
     const nNew = rows.filter(r => r.status === 'new').length;
     count.textContent = rows.length ? 'Всего: ' + rows.length + (nNew ? ' · новых: ' + nNew : '') : 'Обращений пока нет.';
@@ -561,7 +572,8 @@ TE.Cloud = (function () {
         '<div class="cl-fb-meta">' + ico('user') + '<b>' + esc(r.username) + '</b><span>' + esc(when) + '</span>' + (ctx ? '<span>' + esc(ctx) + '</span>' : '') + '</div>' +
         '<p class="cl-fb-desc">' + esc(r.description) + '</p>' +
         (resLine ? '<div class="cl-fb-res">Ресурсы: ' + resLine + '</div>' : '') +
-        (atts ? '<div class="cl-atts">' + atts + '</div>' : '') + '</article>';
+        (atts ? '<div class="cl-atts">' + atts + '</div>' : '') +
+        '<div class="cl-fb-actions" data-id="' + esc(r.id) + '">' + chatBtnHTML(msgStat[r.id]) + '<span class="cl-del-box"><button class="btn btn-ghost btn-sm cl-ghost cl-del" data-del>' + ico('trash') + '<span>Удалить</span></button></span></div></article>';
     }).join('');
     list.querySelectorAll('.cl-status').forEach(sel => sel.addEventListener('change', async () => {
       sel.disabled = true;
@@ -572,12 +584,141 @@ TE.Cloud = (function () {
       } catch (e) { if (game && game.showToast) game.showToast('Статус не сохранён', 'error', e.message); }
       sel.disabled = false;
     }));
+    const rowById = {}; rows.forEach(r => { rowById[r.id] = r; });
+    list.querySelectorAll('.cl-fb-actions').forEach(box => {
+      const id = box.dataset.id, row = rowById[id], delBox = box.querySelector('.cl-del-box');
+      box.querySelector('[data-chat]').addEventListener('click', () => openAdminChat(row, () => renderReports(body)));
+      const reset = () => { delBox.innerHTML = '<button class="btn btn-ghost btn-sm cl-ghost cl-del" data-del>' + ico('trash') + '<span>Удалить</span></button>'; bind(); };
+      function bind() {
+        delBox.querySelector('[data-del]').addEventListener('click', () => {
+          delBox.innerHTML = '<span class="cl-confirm">Точно удалить?</span><button class="btn btn-danger btn-sm" data-yes>Да</button><button class="btn btn-ghost btn-sm cl-ghost" data-no>Отмена</button>';
+          delBox.querySelector('[data-no]').addEventListener('click', reset);
+          delBox.querySelector('[data-yes]').addEventListener('click', async (ev) => {
+            ev.target.disabled = true; ev.target.textContent = 'Удаляем…';
+            try { await deleteReport(row); await renderReports(body); refreshNewCount(); if (game && game.showToast) game.showToast('Обращение удалено', 'success', 'Вместе с перепиской и вложениями.'); }
+            catch (e) { reset(); if (game && game.showToast) game.showToast('Не удалось удалить', 'error', e.message); }
+          });
+        });
+      }
+      bind();
+    });
     list.querySelectorAll('.cl-thumb').forEach(b => b.addEventListener('click', () => {
       const lb = el('<div id="clLightbox" class="cl-lightbox" title="Закрыть"><img src="' + esc(b.dataset.full) + '" alt=""><button class="btn btn-icon cl-x">' + ico('close') + '</button></div>');
       lb.addEventListener('click', () => lb.remove());
       stopMapEvents(lb);
       document.body.appendChild(lb);
     }));
+  }
+
+  // ---- Удаление обращения (файлы из Storage + строка; сообщения удаляются каскадом) ----
+  function chatBtnHTML(st) {
+    st = st || { n: 0, unread: 0 };
+    return '<button class="btn btn-secondary btn-sm cl-chatbtn" data-chat>' + ico('chat') + '<span>' + (st.n ? 'Чат' : 'Ответить') + '</span>' +
+      (st.n ? '<b class="cl-cnt">' + st.n + '</b>' : '') + (st.unread ? '<b class="cl-badge cl-unread" title="Новые ответы игрока">' + st.unread + '</b>' : '') + '</button>';
+  }
+  async function deleteReport(row) {
+    const paths = (row.attachments || []).map(a => a && a.path).filter(Boolean);
+    if (paths.length) {
+      await api('/storage/v1/object/' + BUCKET, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) });
+    }
+    const res = await api('/rest/v1/feedback_reports?id=eq.' + row.id, { method: 'DELETE', headers: { Prefer: 'return=representation', Accept: 'application/json' } });
+    const gone = await res.json();
+    if (!gone.length) throw new Error('нет прав или обращение уже удалено');
+  }
+
+  // ---- Диалог по обращению (админ ↔ автор) ----
+  let chatKnown = null, chatReportIds = [];
+  const fmtWhen = (iso) => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  async function markRead(reportId) {
+    const col = isAdmin() ? 'read_by_admin' : 'read_by_tester', other = isAdmin() ? 'tester' : 'admin';
+    await api('/rest/v1/feedback_messages?report_id=eq.' + reportId + '&sender_role=eq.' + other + '&' + col + '=eq.false', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ [col]: true }) });
+  }
+  // threads: [{ id, title, description, author }]; selId — открытая ветка
+  function openChat(threads, selId, title, onClose) {
+    let cur = threads.find(t => t.id === selId) || threads[0], timer = null, lastKey = '', busy = false;
+    const sel = threads.length > 1 ? '<label class="cl-field cl-chat-sel"><span>Обращение</span><select id="chSel" class="cl-status">' +
+      threads.map(t => '<option value="' + esc(t.id) + '"' + (t.id === cur.id ? ' selected' : '') + '>' + esc(t.title) + '</option>').join('') + '</select></label>' : '';
+    const m = openModal('chatModal', title, 'chat',
+      '<div class="cl-chat">' + sel + '<div id="chSum" class="cl-chat-sum"></div><div id="chLog" class="cl-chat-log"></div>' +
+      '<form id="chForm" class="cl-chat-form" novalidate><textarea id="chText" rows="2" maxlength="4000" placeholder="Напишите сообщение… (Enter — отправить, Shift+Enter — новая строка)"></textarea>' +
+      '<button id="chSend" type="submit" class="btn btn-primary btn-sm">' + ico('send') + '<span>Отправить</span></button></form><div id="chErr" class="cl-err" role="alert"></div></div>');
+    const log = m.querySelector('#chLog'), err = m.querySelector('#chErr'), txt = m.querySelector('#chText');
+    function summary() {
+      m.querySelector('#chSum').innerHTML = '<b>' + esc(cur.title) + '</b>' + (cur.author ? ' <span>· ' + esc(cur.author) + '</span>' : '') + '<p>' + esc(String(cur.description || '').slice(0, 400)) + '</p>';
+    }
+    async function load(force) {
+      if (busy) return; busy = true;
+      try {
+        const res = await api('/rest/v1/feedback_messages?select=*&report_id=eq.' + cur.id + '&order=created_at.asc', { headers: { Accept: 'application/json' } });
+        const rows = await res.json();
+        if (!document.getElementById('chatModal')) return;
+        const key = cur.id + ':' + rows.map(r => r.id + (isAdmin() ? r.read_by_tester : r.read_by_admin)).join(',');
+        if (force || key !== lastKey) {
+          const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60 || !lastKey;
+          lastKey = key;
+          log.innerHTML = rows.length ? rows.map(r => {
+            const mine = r.sender_id === session.user.id;
+            return '<div class="cl-msg ' + (mine ? 'is-mine' : 'is-their') + '"><div class="cl-msg-h"><b>' + esc(r.sender_role === 'admin' ? 'Администратор' : r.sender_username) + '</b><span>' + esc(fmtWhen(r.created_at)) + '</span></div><div class="cl-msg-b">' + esc(r.body) + '</div></div>';
+          }).join('') : '<p class="cl-empty">' + (isAdmin() ? 'Сообщений пока нет. Напишите автору обращения.' : 'Сообщений пока нет.') + '</p>';
+          if (atBottom) log.scrollTop = log.scrollHeight;
+        }
+        const other = isAdmin() ? 'tester' : 'admin', col = isAdmin() ? 'read_by_admin' : 'read_by_tester';
+        if (rows.some(r => r.sender_role === other && !r[col])) { await markRead(cur.id); if (isAdmin()) refreshNewCount(); else pollChat(); }
+      } catch (e) { err.textContent = 'Не удалось обновить переписку: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message); }
+      finally { busy = false; }
+    }
+    const selEl = m.querySelector('#chSel');
+    if (selEl) selEl.addEventListener('change', () => { cur = threads.find(t => t.id === selEl.value) || cur; lastKey = ''; summary(); load(true); });
+    async function send() {
+      const body = txt.value.trim();
+      if (!body) return;
+      const btn = m.querySelector('#chSend'); btn.disabled = true; err.textContent = '';
+      try {
+        await api('/rest/v1/feedback_messages', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ report_id: cur.id, sender_id: session.user.id, sender_username: session.username, sender_role: isAdmin() ? 'admin' : 'tester', body }) });
+        txt.value = '';
+        lastKey = ''; await load(true); log.scrollTop = log.scrollHeight;
+      } catch (e) { err.textContent = 'Не отправлено: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message); }
+      btn.disabled = false; txt.focus();
+    }
+    m.querySelector('#chForm').addEventListener('submit', e => { e.preventDefault(); send(); });
+    txt.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+    summary(); load(true);
+    timer = setInterval(() => load(false), 5000);
+    modalHooks.chatModal = () => { clearInterval(timer); if (onClose) onClose(); };
+    setTimeout(() => txt.focus(), 40);
+  }
+  function openAdminChat(row, onClose) {
+    openChat([{ id: row.id, title: row.title, description: row.description, author: row.username }], row.id, 'Диалог с ' + row.username + ' · ' + row.title, onClose);
+  }
+  async function openPlayerChat() {
+    try {
+      const ids = chatReportIds.length ? chatReportIds : [];
+      if (!ids.length) return;
+      const res = await api('/rest/v1/feedback_reports?select=id,title,description&id=in.(' + ids.join(',') + ')', { headers: { Accept: 'application/json' } });
+      const byId = {}; (await res.json()).forEach(r => { byId[r.id] = r; });
+      const threads = ids.filter(id => byId[id]).map(id => ({ id, title: byId[id].title, description: byId[id].description, author: '' }));
+      if (threads.length) openChat(threads, threads[0].id, 'Диалог с администратором', pollChat);
+    } catch (e) { if (game && game.showToast) game.showToast('Чат не открылся', 'error', e.message); }
+  }
+  // Игрок: ветки, где администратор уже писал. Кнопка в панели появляется только после первого сообщения администратора.
+  async function pollChat() {
+    if (isAdmin() || !session || !dock) return;
+    try {
+      const res = await api('/rest/v1/feedback_messages?select=id,report_id,read_by_tester&sender_role=eq.admin&order=created_at.desc', { headers: { Accept: 'application/json' } });
+      const rows = await res.json();
+      const ids = []; rows.forEach(r => { if (!ids.includes(r.report_id)) ids.push(r.report_id); });
+      chatReportIds = ids;
+      const unread = rows.filter(r => !r.read_by_tester).length;
+      const btn = dock.querySelector('#chatBtn'), bd = dock.querySelector('#chatBadge');
+      btn.hidden = !ids.length;
+      bd.textContent = unread > 99 ? '99+' : String(unread); bd.hidden = !unread;
+      btn.title = unread ? 'Диалог с администратором — новых сообщений: ' + unread : 'Диалог с администратором';
+      const fresh = rows.filter(r => !r.read_by_tester && (!chatKnown || !chatKnown.has(r.id)));
+      if (fresh.length && game && game.showToast && !document.getElementById('chatModal')) game.showToast('Сообщение от администратора', 'info', 'Откройте «Диалог» в панели слева.');
+      chatKnown = new Set(rows.map(r => r.id));
+    } catch (e) { /* повторим через 15 с */ }
   }
 
   // ---- Старт: восстановить сессию или показать окно входа ----
@@ -595,7 +736,7 @@ TE.Cloud = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   return {
-    ready, attach, isAdmin, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin,
+    ready, attach, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin,
     get session() { return session ? { username: session.username, role: session.role, userId: session.user.id } : null; },
   };
 })();
