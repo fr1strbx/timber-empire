@@ -296,8 +296,10 @@ TE.Cloud = (function () {
   async function logout() {
     const btn = dock && dock.querySelector('#logoutBtn');
     if (btn) btn.disabled = true;
+    if (game && game.stopLoop) game.stopLoop();   // игра перестаёт считаться (rAF и фоновый тикер), дальше — финальное сохранение
     if (game && autosave) { dirty = true; await saveNow(game.snapshot()); }
     autosave = false;
+    if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
     try { if (session) await fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token } }); } catch (e) { /* выход локально */ }
     writeSession(null);
     location.reload();
@@ -755,7 +757,7 @@ TE.Cloud = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   return {
-    ready, attach, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin,
+    ready, attach, tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin,
     get session() { return session ? { username: session.username, role: session.role, userId: session.user.id } : null; },
   };
 })();

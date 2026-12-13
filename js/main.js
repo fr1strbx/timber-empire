@@ -1126,7 +1126,7 @@
     // Деревья отрастают быстрее: базово 18 с, а с Питомником саженцев — 6 с
     const regrowMs = (steamNurseryActive() ? TE.BUILDINGS.steam_nursery.regrowSec : nurseryActive() ? 6 : cfg.stumpRegrowSec) * 1000;
     t.regrowDur = regrowMs;
-    t.growT = performance.now() + regrowMs;
+    t.growT = simLast + regrowMs;
     if (r.addPopup) r.addPopup(t.x + 0.5, t.y + 0.2, 'Срублено', 'axe', t.wasRare ? '#ffd56a' : '#e8f5c8');
     return amount;
   }
@@ -1182,6 +1182,7 @@
   }
 
   let lastWorkerTime = performance.now();
+  let simLast = performance.now();   // часы симуляции (мс, шкала performance.now()): продвигаются шагами stepSimulation, в фоне — от Web Worker
   function getWorkerTileSpeedMult(wx, wy) {
     const baseNet = 1 + (state.dirtRoadCount > 0 ? 0.10 : 0) + (state.pavedRoadCount > 0 ? 0.20 : 0);
     const tile = map.at(Math.floor(wx), Math.floor(wy));
@@ -1564,7 +1565,7 @@
     return best;
   }
   function onWorkerClick(w) {
-    const stalled = w.state === 'idle' && !w.movePath && !(w.resting && w.inHut) && (!w.wd || performance.now() - (w.wd.m || 0) > 2000);   // стоит на месте дольше 2 с
+    const stalled = w.state === 'idle' && !w.movePath && !(w.resting && w.inHut) && (!w.wd || simLast - (w.wd.m || 0) > 2000);   // стоит на месте дольше 2 с
     if (stalled) { restWorker(w, 'click'); if (r.addPopup) r.addPopup(w.x, w.y, 'В хижину', 'home', '#ffe7b0'); showToast('Рабочий №' + w.id + ' отправлен отдыхать', 'info', 'Он стоял без дела — идёт в хижину по дороге.'); renderUI(); }
     else showToast('Рабочий №' + w.id + ': ' + workerStatusText(w), 'info', 'Клик по стоящему рабочему отправляет его отдыхать.');
   }
@@ -1765,7 +1766,7 @@
   }
   // После изменения дорог: все идущие рабочие строят путь заново с текущей клетки
   function rerouteWorkers() {
-    const now = performance.now();
+    const now = simLast;
     for (const w of r.workers) {
       if (w.commute === 'toJob' || w.commute === 'toHome') { w.commuteWait = true; w.nextPlan = 0; replanCommute(w, now); continue; }
       if (w.movePath) {
@@ -4178,24 +4179,55 @@
     el.hidden = true;
   }
 
-  function loop(now) {
+  // ---- Игровой цикл: симуляция отдельно от отрисовки ----
+  // Время симуляции simLast идёт по часам performance.now() и продвигается мелкими шагами SIM_STEP:
+  //  • вкладка видна — из requestAnimationFrame (шаг + кадр канваса);
+  //  • вкладка скрыта/свёрнута (rAF встаёт) — из тикера на Web Worker (воркеры браузер не душит), БЕЗ отрисовки канваса;
+  //  • при возврате на вкладку недостающее время догоняется теми же шагами (не больше SIM_CATCHUP_MAX).
+  // Останавливается только stopLoop(): выход из аккаунта (cloud.js) или закрытие вкладки.
+  const SIM_STEP = 50;                    // мс — шаг симуляции
+  const SIM_CATCHUP_MAX = 30 * 60 * 1000; // не догоняем больше 30 мин простоя
+  const BG_TICK_MS = 200;                 // период тикера Web Worker
+  let loopRunning = true, rafId = 0, lastRafAt = performance.now(), lastBgHud = 0;
+  let bgWorker = null, bgTimer = 0;
+  const simStats = { backend: 'none', bgTicks: 0, bgSteps: 0, rafSteps: 0, maxStepMs: 0, lagResets: 0 };
+
+  function stepSimulation(now) {
     refreshProblems();
-    r.guideTiles = guideActive() ? (state.guideRoad || []) : (exitActive() ? (state.exitRoad || []) : (r.roadPreview || null));
     if (exitActive()) ensureExitRoad();
     checkBonus();
     checkQuest();
     updateWorkers(now);
     updateProduction(now);
-    if (Math.abs(r.cam.zoom - zoom.target) > 1e-4) {
-      const z = r.cam.zoom + (zoom.target - r.cam.zoom) * 0.25;
-      applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
-    }
     for (const t of map.tiles) {
       if (t.obj === TE.OBJ.STUMP && now >= t.growT) {
         t.obj = t.wasRare ? TE.OBJ.RARE_TREE : TE.OBJ.TREE;
       }
     }
-    updateSteamVisuals(now);
+    updateSteamVisuals(now);   // ставит railOk (нужен симуляции) и данные для отрисовки
+  }
+  // Продвигает симуляцию до target мелкими шагами; budgetMs — потолок реального времени на вызов (остаток догоним следующим вызовом)
+  function advanceSim(target, budgetMs, counter) {
+    if (target - simLast > SIM_CATCHUP_MAX) { simLast = target - SIM_CATCHUP_MAX; simStats.lagResets++; }
+    const t0 = performance.now();
+    let n = 0;
+    while (simLast < target) {
+      simLast = Math.min(target, simLast + SIM_STEP);
+      const s0 = performance.now();
+      stepSimulation(simLast);
+      const d = performance.now() - s0; if (d > simStats.maxStepMs) simStats.maxStepMs = d;
+      n++;
+      if (performance.now() - t0 > budgetMs) break;
+    }
+    simStats[counter] += n;
+    return n;
+  }
+  function renderFrame(now) {
+    r.guideTiles = guideActive() ? (state.guideRoad || []) : (exitActive() ? (state.exitRoad || []) : (r.roadPreview || null));
+    if (Math.abs(r.cam.zoom - zoom.target) > 1e-4) {
+      const z = r.cam.zoom + (zoom.target - r.cam.zoom) * 0.25;
+      applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
+    }
     r.draw(now);
     drawSelection();
     updateTutorArrow();
@@ -4203,9 +4235,56 @@
     renderHUD();
     if (selected && now - lastInfoRender > 500) { updateRoadPreviewForSelection(); renderInfoCard(); }
     if (TE.Windows && TE.Windows.isOpen() && now - lastWinRender > 500) { lastWinRender = now; TE.Windows.refresh(); }
-    requestAnimationFrame(loop);
   }
-
+  function loop() {
+    if (!loopRunning) return;
+    const now = performance.now();
+    lastRafAt = now;
+    advanceSim(now, simLast < now - 2000 ? 40 : 12, 'rafSteps');   // после долгого простоя догоняем быстрее (с отрисовкой кадров)
+    renderFrame(now);
+    rafId = requestAnimationFrame(loop);
+  }
+  // Тик фона: rAF не идёт (вкладка скрыта/свёрнута) — двигаем симуляцию и автосохранение, канвас не рисуем
+  function bgTick() {
+    if (!loopRunning) return;
+    const now = performance.now();
+    if (!document.hidden && now - lastRafAt < 1000) return;   // вкладка видна и кадры идут — всё делает rAF
+    simStats.bgTicks++;
+    try {
+      advanceSim(now, 250, 'bgSteps');
+      if (now - lastBgHud >= 1000) { lastBgHud = now; renderHUD(); }
+      if (TE.Cloud && TE.Cloud.tick) TE.Cloud.tick();   // автосохранение не должно ждать душимый таймер главного потока
+    } catch (e) { console.error('[bgTick]', e); }
+  }
+  function startBgTicker() {
+    if (bgWorker || bgTimer) return;
+    const fallback = () => {
+      if (bgWorker) { try { bgWorker.terminate(); } catch (e) {} bgWorker = null; }
+      if (!bgTimer && loopRunning) { bgTimer = setInterval(bgTick, BG_TICK_MS); simStats.backend = 'interval'; }
+    };
+    try {
+      const src = 'var id=setInterval(function(){postMessage(1)},' + BG_TICK_MS + ');onmessage=function(e){if(e.data==="stop"){clearInterval(id);close();}};';
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      bgWorker = new Worker(url);
+      let first = true;
+      bgWorker.onmessage = () => { if (first) { first = false; try { URL.revokeObjectURL(url); } catch (e) {} } bgTick(); };
+      bgWorker.onerror = () => { console.warn('[loop] Web Worker недоступен — тикер на setInterval'); fallback(); };
+      simStats.backend = 'worker';
+    } catch (e) { fallback(); }
+  }
+  function stopLoop() {   // выход из аккаунта: останавливаем rAF и фоновый тикер
+    loopRunning = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (bgWorker) { try { bgWorker.postMessage('stop'); bgWorker.terminate(); } catch (e) {} bgWorker = null; }
+    if (bgTimer) { clearInterval(bgTimer); bgTimer = 0; }
+    simStats.backend = 'stopped';
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!loopRunning || document.hidden) return;
+    lastRafAt = performance.now();
+    advanceSim(performance.now(), 150, 'bgSteps');   // быстро догоняем остаток до первого кадра
+  });
+  addEventListener('pagehide', () => { if (bgWorker) { try { bgWorker.terminate(); } catch (e) {} } });
 
   // ---- Облачное сохранение (js/cloud.js, Supabase): снимок и восстановление партии ----
   // Снимок — чистый JSON: state, квесты, туман, здания, отличия клеток от исходной карты, рабочие.
@@ -4256,7 +4335,7 @@
     });
     const q = TE.QUESTS[quests.i];
     return {
-      v: SAVE_VER, savedAt: Date.now(), perf: performance.now(),
+      v: SAVE_VER, savedAt: Date.now(), perf: simLast,
       era: state.era || 1, step: quests.i, stepId: q ? q.id : 'done', stepTitle: q ? q.title : '',
       state: st, quests: { i: quests.i, done: quests.done.slice() },
       fog: { owned: Array.from(fog.owned), bought: fog.bought || 0 },
@@ -4343,7 +4422,7 @@
     quests.done = (s.quests && Array.isArray(s.quests.done)) ? s.quests.done.slice() : [];
     quests.transitioning = false;
     const nowT = performance.now();
-    lastWorkerTime = nowT; lastProdTick = nowT;
+    lastWorkerTime = nowT; lastProdTick = nowT; simLast = nowT;
     fog.recompute();
     if (s.cam && Number.isFinite(s.cam.x) && Number.isFinite(s.cam.y)) {
       r.cam.x = s.cam.x; r.cam.y = s.cam.y;
@@ -4363,7 +4442,7 @@
   resize();
   renderUI();
   renderQuestPanel();
-  window.TE.game = { map, fog, state, r, zoom, ZOOM, quests, renderUI, setPanelCollapsed, selectBuilding, setBuildMode, completeQuest, debugCompleteStep, openTorvaldDialog, advanceTorvaldDialog, dialogState, showToast };
+  window.TE.game = { stopLoop, simClock: () => simLast, simStats, map, fog, state, r, zoom, ZOOM, quests, renderUI, setPanelCollapsed, selectBuilding, setBuildMode, completeQuest, debugCompleteStep, openTorvaldDialog, advanceTorvaldDialog, dialogState, showToast };
   // API для окон зданий (js/windows/*): только чтение состояния и вызов существующих действий, без своей экономики
   window.TE.game.actions = {
     upgradeStorage, sellOrder, barterStone, completeMegaProject, buyTech, openTab, setBuildMode, selectBuilding, buildMore, focusBuilding,
@@ -4384,5 +4463,6 @@
   window.TE.game.snapshot = snapshotGame;
   window.TE.game.restore = restoreGame;
   if (TE.Cloud && TE.Cloud.attach) TE.Cloud.attach(window.TE.game);
-  requestAnimationFrame(loop);
+  rafId = requestAnimationFrame(loop);
+  startBgTicker();
 })();
