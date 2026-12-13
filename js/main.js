@@ -2,6 +2,8 @@
 // Интерфейс — вариант A «Дерево и пергамент» (css/ui.css, js/ui.js, иконки js/icons_data.js).
 (async function () {
   const cfg = TE.CONFIG, canvas = document.getElementById('c');
+  // Вход и облачное сохранение (js/cloud.js): игра стартует только после входа в аккаунт
+  if (TE.Cloud && TE.Cloud.ready) await TE.Cloud.ready;
   const map = TE.generateMap(cfg), fog = new TE.Fog(map, cfg), imgs = await TE.loadAssets();
   const state = Object.assign({}, cfg.startResources, {
     techs: {},
@@ -3060,6 +3062,7 @@
   }
 
   function debugCompleteStep() {
+    if (TE.Cloud && !TE.Cloud.isAdmin()) return;   // «Пропустить шаг» — только для аккаунта Admin
     const q = TE.QUESTS[quests.i]; if (!q) return;
     quests.transitioning = false;
     const g = q.goal;
@@ -3187,7 +3190,7 @@
 
   function renderQuest(openDialog = false) {
     const q = TE.QUESTS[quests.i];
-    $('qDebug').disabled = !q;
+    if ($('qDebug')) $('qDebug').disabled = !q;   // кнопки нет в DOM у не-администраторов (js/cloud.js)
     $('qReplayDialog').disabled = !q;
     ensureGuideRoad();
     if (q && q.focusTab) {
@@ -3203,7 +3206,7 @@
       openTorvaldDialog(q.dialog, q.title);
     }
   }
-  $('qDebug').addEventListener('click', debugCompleteStep);
+  if ($('qDebug')) $('qDebug').addEventListener('click', debugCompleteStep);
 
   // ---- Панель поручения: условия шага с прогрессом и наградой ----
   const questEl = $('quest');
@@ -4203,6 +4206,157 @@
     requestAnimationFrame(loop);
   }
 
+
+  // ---- Облачное сохранение (js/cloud.js, Supabase): снимок и восстановление партии ----
+  // Снимок — чистый JSON: state, квесты, туман, здания, отличия клеток от исходной карты, рабочие.
+  // Ссылки на здания/клетки/рабочих кодируются индексами; времена от performance.now() сдвигаются при загрузке.
+  const SAVE_VER = 1;
+  const SAVE_SKIP_STATE = { buildMode: 1, activeTab: 1, activeSub: 1 };
+  const SAVE_TIME_KEYS = { growT: 1, chopUntil: 1, carryUntil: 1, nextPlan: 1, blockPopupAt: 1, faceVT: 1, faceHT: 1, nextRun: 1, until: 1 };
+  const SAVE_TILE_KEYS = ['obj', 'growT', 'wasRare', 'hasSapling', 'regrowDur', 'freeRoad'];
+  let saveBaseMap = null;
+  function saveBase() { return saveBaseMap || (saveBaseMap = TE.generateMap(cfg)); }
+  function saveDefKey(v) { for (const k in TE.BUILDINGS) if (TE.BUILDINGS[k] === v) return k; return null; }
+  function saveEncoder() {
+    const bIdx = new Map(map.buildings.map((b, i) => [b, i]));
+    const wSet = new Set(r.workers);
+    const enc = (v, depth, key, top) => {
+      if (v === null || typeof v === 'boolean' || typeof v === 'string') return v;
+      if (typeof v === 'number') return Number.isFinite(v) ? v : { $n: v > 0 ? 'inf' : v < 0 ? '-inf' : 'nan' };
+      if (typeof v !== 'object' || depth > 14) return undefined;
+      if (!top && bIdx.has(v)) return { $b: bIdx.get(v) };
+      if (depth > 0 && wSet.has(v)) return { $w: v.id };
+      if (typeof v.x === 'number' && typeof v.y === 'number' && v.terrain !== undefined && map.at(v.x, v.y) === v) return { $t: v.y * map.W + v.x };
+      if (v instanceof Set) return { $set: [...v].map(x => enc(x, depth + 1)) };
+      if (v instanceof Map) return { $map: [...v].map(([k, x]) => [enc(k, depth + 1), enc(x, depth + 1)]) };
+      if (ArrayBuffer.isView(v) || (typeof Node !== 'undefined' && v instanceof Node)) return undefined;
+      if (Array.isArray(v)) return v.map(x => { const e = enc(x, depth + 1); return e === undefined ? null : e; });
+      const dk = v.size && v.name !== undefined ? saveDefKey(v) : null;
+      if (dk) return { $def: dk };
+      const o = {};
+      for (const k of Object.keys(v)) {
+        if (k === 'def' || k === 'staff' || k === 'staffArrived' || k === 'wd' || k === 'typingTimer') continue;
+        const e = enc(v[k], depth + 1, k);
+        if (e !== undefined) o[k] = e;
+      }
+      return o;
+    };
+    return enc;
+  }
+  function snapshotGame() {
+    const enc = saveEncoder(), base = saveBase();
+    const st = {};
+    for (const k of Object.keys(state)) if (!SAVE_SKIP_STATE[k]) { const e = enc(state[k], 1, k); if (e !== undefined) st[k] = e; }
+    const tiles = [];
+    map.tiles.forEach((t, i) => {
+      const bt = base.tiles[i], d = {};
+      let diff = false;
+      for (const k of SAVE_TILE_KEYS) if (t[k] !== bt[k] && !(t[k] == null && bt[k] == null)) { d[k] = t[k] === undefined ? null : t[k]; diff = true; }
+      if (diff) tiles.push([i, d]);
+    });
+    const q = TE.QUESTS[quests.i];
+    return {
+      v: SAVE_VER, savedAt: Date.now(), perf: performance.now(),
+      era: state.era || 1, step: quests.i, stepId: q ? q.id : 'done', stepTitle: q ? q.title : '',
+      state: st, quests: { i: quests.i, done: quests.done.slice() },
+      fog: { owned: Array.from(fog.owned), bought: fog.bought || 0 },
+      buildings: map.buildings.map(b => Object.assign(enc(b, 1, null, true), { type: b.type })),
+      tiles, workers: r.workers.map(w => enc(w, 0)),
+      cam: { x: r.cam.x, y: r.cam.y, zoom: r.cam.zoom },
+    };
+  }
+  function restoreGame(s) {
+    if (!s || s.v !== SAVE_VER || !Array.isArray(s.buildings)) return false;
+    const delta = performance.now() - (s.perf || 0), base = saveBase();
+    const blds = [], wById = {};
+    const dec = (v, key) => {
+      if (v === null || typeof v !== 'object') return (typeof v === 'number' && key && SAVE_TIME_KEYS[key] && v > 0) ? v + delta : v;
+      if (Array.isArray(v)) return v.map(x => dec(x));
+      if (v.$n) return v.$n === 'inf' ? Infinity : v.$n === '-inf' ? -Infinity : NaN;
+      if (v.$b !== undefined) return blds[v.$b] || null;
+      if (v.$t !== undefined) return map.tiles[v.$t] || null;
+      if (v.$w !== undefined) return { $wref: v.$w };
+      if (v.$def) return TE.BUILDINGS[v.$def] || null;
+      if (v.$set) return new Set(v.$set.map(x => dec(x)));
+      if (v.$map) return new Map(v.$map.map(([k, x]) => [dec(k), dec(x)]));
+      const o = {};
+      for (const k of Object.keys(v)) o[k] = dec(v[k], k);
+      return o;
+    };
+    const fixW = (o, seen) => {   // ссылки на рабочих — после того, как все рабочие созданы
+      if (!o || typeof o !== 'object' || seen.has(o)) return o;
+      seen.add(o);
+      for (const k of Object.keys(o)) {
+        const x = o[k];
+        if (x && typeof x === 'object' && x.$wref !== undefined) o[k] = wById[x.$wref] || null;
+        else if (x && typeof x === 'object' && !blds.includes(x) && !map.tiles.includes(x)) fixW(x, seen);
+      }
+      return o;
+    };
+    if (dialogState.open) { dialogState.onFinish = null; closeTorvaldDialog(); }
+    if (TE.Windows && TE.Windows.isOpen && TE.Windows.isOpen()) TE.Windows.close();
+    setBuildMode(null);
+    selectBuilding(null);
+    // Карта: исходные клетки + отличия из снимка
+    map.buildings.length = 0;
+    map.tiles.forEach((t, i) => {
+      const bt = base.tiles[i];
+      for (const k of SAVE_TILE_KEYS) { if (bt[k] === undefined) delete t[k]; else t[k] = bt[k]; }
+      delete t.building;
+    });
+    for (const [i, d] of s.tiles || []) { const t = map.tiles[i]; if (t) for (const k of Object.keys(d)) t[k] = k === 'growT' && d[k] > 0 ? d[k] + delta : d[k]; }
+    // Здания: сначала пустые объекты (на них могут ссылаться другие поля), затем свойства
+    for (const e of s.buildings) {
+      const def = TE.BUILDINGS[e.type];
+      const b = { type: e.type, x: e.x, y: e.y, w: e.w, h: e.h, def, level: 1 };
+      blds.push(b);
+    }
+    s.buildings.forEach((e, i) => {
+      const b = blds[i];
+      if (!b.def) return;
+      stampBuilding(b);
+      for (const k of Object.keys(e)) if (k !== 'type') b[k] = dec(e[k], k);
+      if (!Array.isArray(b.staffList)) b.staffList = [];
+    });
+    for (const b of blds) {
+      if (!b.def) continue;
+      map.buildings.push(b);
+      if (!b.def.isRoad) for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const t = map.at(b.x + i, b.y + j); if (t) { t.obj = TE.OBJ.BUILDING; t.building = b; } }
+    }
+    // Состояние: ключи интерфейса оставляем, остальное — из снимка
+    for (const k of Object.keys(state)) if (!SAVE_SKIP_STATE[k] && !(k in s.state)) delete state[k];
+    for (const k of Object.keys(s.state)) state[k] = dec(s.state[k], k);
+    if (!state.techs) state.techs = {};
+    // Туман
+    if (s.fog && s.fog.owned && s.fog.owned.length === fog.owned.length) fog.owned.set(s.fog.owned);
+    fog.bought = (s.fog && s.fog.bought) || 0;
+    // Рабочие
+    r.workers.length = 0;
+    for (const e of s.workers || []) { const w = dec(e); r.workers.push(w); if (w.id != null) wById[w.id] = w; }
+    const seen = new Set();
+    for (const w of r.workers) fixW(w, seen);
+    for (const b of blds) fixW(b, seen);
+    fixW(state, seen);
+    spawnedHutsCount = map.buildings.filter(isHome).length;
+    // Квесты
+    quests.i = Math.max(0, Math.min(TE.QUESTS.length, (s.quests && s.quests.i) || 0));
+    quests.done = (s.quests && Array.isArray(s.quests.done)) ? s.quests.done.slice() : [];
+    quests.transitioning = false;
+    const nowT = performance.now();
+    lastWorkerTime = nowT; lastProdTick = nowT;
+    fog.recompute();
+    if (s.cam && Number.isFinite(s.cam.x) && Number.isFinite(s.cam.y)) {
+      r.cam.x = s.cam.x; r.cam.y = s.cam.y;
+      if (Number.isFinite(s.cam.zoom)) { r.cam.zoom = s.cam.zoom; zoom.target = s.cam.zoom; }
+      if (r.clampCamera) r.clampCamera();
+    }
+    try { refreshProblems(); } catch (e) { /* без проблем-подсказок */ }
+    lastQuestHTML = ''; lastHUDKey = '';
+    renderQuest(false);
+    renderUI();
+    return true;
+  }
+
   let savedCollapsed = false;
   try { savedCollapsed = localStorage.getItem(LS_COLLAPSED) === '1'; } catch (e) {}
   setPanelCollapsed(savedCollapsed, false);
@@ -4227,5 +4381,8 @@
     e2MilestoneItems, steamNurseryActive, megaItems2, canCompleteMega2, reserveFor, unitPrice, stationReady, stationCycleMs,
     spriteKey: (b) => (r.getBuildingSpriteKey ? r.getBuildingSpriteKey(b) : b.def.sprite),
   };
+  window.TE.game.snapshot = snapshotGame;
+  window.TE.game.restore = restoreGame;
+  if (TE.Cloud && TE.Cloud.attach) TE.Cloud.attach(window.TE.game);
   requestAnimationFrame(loop);
 })();
