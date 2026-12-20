@@ -95,6 +95,8 @@ TE.Cloud = (function () {
     return res;
   }
   const isAdmin = () => !!(session && session.role === 'admin');
+  // Перемотка ×10 — только аккаунты Test1/Test2/Test3 и Admin, не будущие обычные игроки.
+  const canFastForward = () => !!(session && (session.role === 'admin' || /^test/i.test(session.username || '')));
   function loginToEmail(login) {
     const l = String(login || '').trim().toLowerCase();
     return l.includes('@') ? l : l + EMAIL_DOMAIN;
@@ -260,6 +262,7 @@ TE.Cloud = (function () {
       '<div class="cl-user" title="Аккаунт: ' + esc(session.username) + (isAdmin() ? ' (администратор)' : ' (тестировщик)') + '">' + ico('user') + '<span class="cl-uname">' + esc(session.username) + '</span></div>' +
       '<button id="cloudStatus" class="btn btn-icon cl-dbtn" title="Облачное сохранение">' + ico('cloud') + '</button>' +
       '<button id="feedbackBtn" class="btn btn-icon cl-dbtn" title="Жалобы и предложения">' + ico('message') + '</button>' +
+      (canFastForward() ? '<button id="ffBtn" class="btn btn-icon cl-dbtn cl-ff" type="button" title="Перемотка ×10">×1</button>' : '') +
       (!isAdmin() ? '<button id="chatBtn" class="btn btn-icon cl-dbtn" title="Диалог с администратором" hidden>' + ico('chat') + '<b id="chatBadge" class="cl-badge" hidden>0</b></button>' : '') +
       (isAdmin() ? '<button id="adminBtn" class="btn btn-icon cl-dbtn" title="Панель администратора">' + ico('shield') + '<b id="adminBadge" class="cl-badge" hidden>0</b></button>' : '') +
       '<button id="logoutBtn" class="btn btn-icon cl-dbtn" title="Выйти (прогресс сохранится)">' + ico('logout') + '</button>' +
@@ -268,6 +271,16 @@ TE.Cloud = (function () {
     stopMapEvents(dock);
     dock.querySelector('#cloudStatus').addEventListener('click', () => saveNow());
     dock.querySelector('#feedbackBtn').addEventListener('click', openFeedback);
+    const ffBtn = dock.querySelector('#ffBtn');
+    if (ffBtn) ffBtn.addEventListener('click', () => {
+      const g = window.TE && TE.game;
+      if (!g || !g.setSimScale) return;
+      const next = g.setSimScale(g.simScale && g.simScale() === 10 ? 1 : 10);
+      const on = next === 10;
+      ffBtn.textContent = on ? '×10' : '×1';
+      ffBtn.classList.toggle('is-on', on);
+      ffBtn.title = on ? 'Идёт перемотка ×10. Нажми ещё раз — обычная скорость' : 'Перемотка ×10';
+    });
     dock.querySelector('#logoutBtn').addEventListener('click', logout);
     if (isAdmin()) dock.querySelector('#adminBtn').addEventListener('click', () => openAdmin('res'));
     else dock.querySelector('#chatBtn').addEventListener('click', openPlayerChat);

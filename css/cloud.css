@@ -46,6 +46,8 @@
 .cl-dbtn { position: relative; width: 46px; height: 46px; padding: 0; border-radius: 8px; color: var(--parch); background: rgba(255,235,200,.08); border: 1.5px solid rgba(242,227,192,.38); box-shadow: none; text-shadow: none; overflow: visible; }
 .cl-dbtn:hover:not(:disabled) { background: rgba(255,235,200,.2); }
 .cl-dbtn .cl-ico { width: 26px; height: 26px; }
+.cl-ff { font-size: 15px; font-weight: 800; letter-spacing: -0.04em; color: var(--parch); }
+.cl-ff.is-on { color: #ffe08a; background: rgba(255, 208, 90, .24); border-color: #e6c36a; }
 #cloudStatus[data-state="ok"] { color: #b9df7f; }
 #cloudStatus[data-state="sync"] { color: #ffe08a; }
 #cloudStatus[data-state="error"], #cloudStatus[data-state="off"] { color: #ff9c84; }
@@ -53,7 +55,7 @@
   font-size: 11px; line-height: 16px; font-weight: 800; border: 1.5px solid var(--wax-dk); text-align: center; }
 .cl-tab .cl-badge { position: static; margin-left: 4px; }
 /* карточка здания сдвинута правее панели аккаунта */
-#infoCard { left: 86px; }
+#infoCard { left: 86px; z-index: 22; }
 @media (max-height: 820px) {
   #cloudDock { gap: 5px; padding: 6px 8px; }
   #cloudDock .cl-user { padding-bottom: 4px; }

@@ -888,16 +888,16 @@ TE.Renderer = class {
     if (!list.length) return;
     list.sort((a, c) => (a.x + a.y) - (c.x + c.y));
     const ctx = this.ctx, m = ctx.getTransform(), fog = this.fog;
-    const EPS = 0.02;
     for (const w of list) {
       const p = this.toScreen(w.x, w.y);
       const bx0 = p.x - 56, by0 = p.y - 104, bw = 112, bh = 120;   // кадр рабочего с бревном и тенью (мировые px при зуме 1)
       const occ = [];
       for (const b of this.map.buildings) {
-        if (!(w.x < b.x + b.w - EPS && w.y < b.y + b.h - EPS)) continue;   // перед зданием или сбоку от передних граней — не прячется
         if (fog && fog.get && fog.get(b.x + b.w - 1, b.y + b.h - 1) !== 2) continue;   // здание не нарисовано (туман)
         const r = this.buildingSpriteRect(b); if (!r) continue;
         if (r.x > bx0 + bw || r.x + r.w < bx0 || r.y > by0 + bh || r.y + r.h < by0) continue;
+        // Вырезаются только непрозрачные пиксели спрайта. Рабочий на мосту больше не рисуется
+        // сквозь навес хижины и склада; стоящий перед фасадом, куда спрайт не достаёт, остаётся целиком.
         occ.push(r);
       }
       // t70u: деревья, чья подошва ствола ниже ступней рабочего (ближе к зрителю), закрывают его кроной и стволом.
@@ -1125,7 +1125,7 @@ TE.Renderer = class {
     if (this.popups.length > 28) this.popups.shift();
     this.popups.push({
       tx, ty, text, icon, color,
-      t0: performance.now(),
+      t0: (window.TE && TE.game && TE.game.simClock) ? TE.game.simClock() : performance.now(),
       dur: 1450,
     });
   }

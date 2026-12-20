@@ -195,10 +195,8 @@ TE.Logistics = (function () {
 
   const TEXT = {
     'no-road': 'Простаивает: нет дороги до склада. Проложи путь от хижины рабочих до этого здания и дальше до склада (пока склада нет — до хижины лесника).',
-    'no-bench': 'Простаивает: нет верстака плотника. Лесопилка и питомник стоят, пока верстак не построен.',
     'no-worker': 'Простаивает: нет рабочего. Привяжи человека — он бросит рубку и дойдёт по дороге.',
     'en-route': 'Рабочий идёт по дороге. Чем длиннее путь, тем дольше ждать.',
-    'bench-idle': 'Простаивает: плотник снят с верстака, брус не тешут.',
     'no-logs': 'Простаивает: нет брёвен. Это ожидание сырья, не поломка.',
     'full': 'Склад полон. Продай излишки или расширь склад.',
     'half-crew': 'Неполная смена: цех работает вполсилы. Привяжи ещё одного рабочего.',
@@ -209,9 +207,7 @@ TE.Logistics = (function () {
   };
   const SHORT = {
     'no-road': 'Простаивает: нет дороги',
-    'no-bench': 'Простаивает: нет верстака',
     'no-worker': 'Простаивает: нет рабочего',
-    'bench-idle': 'Простаивает: нет плотника',
     'no-logs': 'Простаивает: нет брёвен',
     'full': 'Склад полон',
     'half-crew': 'Смена неполная',
@@ -234,11 +230,8 @@ TE.Logistics = (function () {
     if (!tracked) return null;
     if (!linkedToHub(map, b)) return pack('no-road', 'red');
     if ((b.type === 'pulp_mill' || b.type === 'rail_station') && !b.railOk) return pack('no-rail', 'red');   // railOk ставит main.js раз в секунду
-    const needsBench = b.type === 'water_mill' || b.type === 'nursery';
-    if (needsBench && !map.buildings.some(x => x.type === 'carpenter')) return pack('no-bench', 'red');
     if (crew && !crewCount(b)) return pack('no-worker', 'red');
     if (crew && !crewArrived(b)) return pack('en-route', null);
-    if (needsBench && !map.buildings.some(x => x.type === 'carpenter' && x.staffArrived)) return pack('bench-idle', 'red');
     if (crew && crewArrived(b) < crewSlots(b)) return pack('half-crew', 'yellow');
     // Пар (main.js ставит b.steamOk потребителям и b.burning котлам раз в такт)
     if (b.type === 'boiler' && !b.burning && !b.noLoad) return pack('no-fuel', 'yellow');

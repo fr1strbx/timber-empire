@@ -262,6 +262,16 @@
   function missingText(cost) {
     return Object.entries(cost || {}).filter(([k, v]) => (state[k] || 0) < v).map(([k, v]) => `${v - (state[k] || 0)} ${resGen(k)}`).join(', ');
   }
+  // Монеты сами не копятся: до пункта их негде взять, после — их даёт продажа брёвен (обращение 8).
+  function shortResourceHint(cost) {
+    const miss = missingText(cost);
+    const needCoins = !!(cost && cost.coins && (state.coins || 0) < cost.coins);
+    if (!needCoins) return `Копи ресурсы: нужно ещё ${miss}`;
+    const n = cost.coins - Math.floor(state.coins || 0);
+    const rest = Object.entries(cost).filter(([k, v]) => k !== 'coins' && (state[k] || 0) < v).map(([k, v]) => `${v - (state[k] || 0)} ${resGen(k)}`).join(', ');
+    if (!hasBuilding('loading')) return rest ? `Нужно ещё ${n} монет (их даст Погрузочный пункт) и ${rest}` : `Нужно ещё ${n} монет. Их даст Погрузочный пункт, копить заранее негде.`;
+    return rest ? `Продай брёвна на погрузочном пункте: нужно ещё ${n} монет и ${rest}` : `Продай брёвна на погрузочном пункте: нужно ещё ${n} монет`;
+  }
   // B-23: возвращает, сколько реально легло на склад (остальное — потеря при полном складе)
   function addWoodResource(key, amount) {
     const before = state[key] || 0;
@@ -833,8 +843,7 @@
     return !!(b && (b.problemCode === 'ok' || b.problemCode === 'no-logs' || b.problemCode === 'full' || b.problemCode === 'half-crew' || b.problemCode === 'no-steam' || b.problemCode === 'no-chips'));
   }
   function nurseryActive() {
-    return map.buildings.some(b => b.type === 'nursery' && b.staffArrived && TE.Logistics.linkedToHub(map, b)
-      && map.buildings.some(c => c.type === 'carpenter' && c.staffArrived));
+    return map.buildings.some(b => b.type === 'nursery' && b.staffArrived && TE.Logistics.linkedToHub(map, b));
   }
   function stepAlongRoad(w, dt) {
     const dest = w.path && w.path[w.pathI];
@@ -1183,6 +1192,23 @@
 
   let lastWorkerTime = performance.now();
   let simLast = performance.now();   // часы симуляции (мс, шкала performance.now()): продвигаются шагами stepSimulation, в фоне — от Web Worker
+  // Перемотка ×10 (только Test* и Admin, кнопка в cloud.js). Часы симуляции бегут в simScale раз быстрее стены.
+  // Якоря переставляются при включении, выключении и загрузке сохранения, чтобы не было скачка.
+  let simScale = 1, simWallAnchor = simLast, simTimeAnchor = simLast;
+  function simTargetNow() { return simTimeAnchor + (performance.now() - simWallAnchor) * simScale; }
+  function setSimScale(scale) {
+    const next = scale === 10 ? 10 : 1;
+    simTimeAnchor = simLast;
+    simWallAnchor = performance.now();
+    simScale = next;
+    return simScale;
+  }
+  function syncSimClock(now) {
+    simLast = now;
+    lastWorkerTime = now;
+    simTimeAnchor = now;
+    simWallAnchor = now;
+  }
   function getWorkerTileSpeedMult(wx, wy) {
     const baseNet = 1 + (state.dirtRoadCount > 0 ? 0.10 : 0) + (state.pavedRoadCount > 0 ? 0.20 : 0);
     const tile = map.at(Math.floor(wx), Math.floor(wy));
@@ -1475,6 +1501,8 @@
       if ((state.buildMode === 'road' || state.buildMode === 'stone_road') && !guideActive() && !exitActive()) {
         r.roadPreview = TE.Logistics.planClickPath(map, tp.x, tp.y, canLayGuide) || null;
       } else r.roadPreview = null;
+      const spotBlock = tutorialPlaceBlock(state.buildMode, tp.x, tp.y);
+      if (spotBlock) { ok = false; reason = spotBlock; }
       r.ghost = { type: state.buildMode, x: tp.x, y: tp.y, ok, reason, nearRapids: check.nearRapids, nearStone: check.nearStone };
     } else {
       r.ghost = null;
@@ -1604,6 +1632,13 @@
     r.ghost = null;
     r.roadPreview = null;
     if (type) selectBuilding(null, false);
+    if (type && TE.BUILDINGS[type] && !TE.BUILDINGS[type].isRoad) {
+      const g = (TE.QUESTS[quests.i] || {}).goal;
+      if (g && g.id === type && !hasBuilding(type)) {
+        const spot = suggestBuildTile(type);
+        if (spot) { r.centerOn(spot.x + spot.w / 2, spot.y + spot.h / 2); if (r.clampCamera) r.clampCamera(); }
+      }
+    }
     $('cancelBuild').hidden = !type;
     $('cancelKbd').hidden = !type;
     renderBuildHint();
@@ -1673,7 +1708,8 @@
       showToast('Не хватает монет', 'error', missingText(cost));
       return;
     }
-    paveList('road', path);
+    const laid = paveList('road', path);
+    if (laid && buildingNeedsRoadLink(b)) showToast('Связи всё ещё нет', 'error', 'Дорога легла не до склада. Освободи клетки на пути или проложи остаток вручную.');
     updateRoadPreviewForSelection();
     renderInfoCard();
   }
@@ -1685,7 +1721,7 @@
   }
 
   function paveList(type, tiles) {
-    let n = 0, short = false;
+    let n = 0, short = false, told = false, why = '';
     const O = TE.OBJ, rail = type === 'rail';
     for (const t of tiles || []) {
       const tile = map.at(t.x, t.y);
@@ -1698,10 +1734,12 @@
       const cost = getBuildingCost(type);
       if (isCoinSpendBlockedByTutorial(cost, 'build', type)) {
         showToast('Отложи монеты на Погрузочный пункт', 'error', 'Оставь 35 монет на пункт.');
+        told = true;
         break;
       }
       if (!canAfford(cost)) { short = true; break; }
-      if (!TE.canPlaceBuilding(map, fog, type, t.x, t.y).ok) continue;
+      const place = TE.canPlaceBuilding(map, fog, type, t.x, t.y);
+      if (!place.ok) { if (!why) why = place.reason || ''; continue; }
       payCost(cost);
       TE.placeBuilding(map, type, t.x, t.y);
       tile.freeRoad = !Object.keys(cost).some(k => cost[k] > 0);   // B-33
@@ -1713,7 +1751,8 @@
     }
     if (rail && n) rerouteWorkers();
     // B-4 (прим.): если монет не хватило, не пишем «целиком» поверх предупреждения — игрок видит, что дорога оборвана
-    if (short) showToast('Монет хватило не на весь путь', 'error', `Положено ${n} кл. Дорога оборвана — проложи остаток, когда будут монеты.`);
+    if (!n && !short && !told) showToast('Дорога не легла', 'error', why || 'Клетки заняты зданием, водой или уже являются дорогой. Снеси преграду или проложи путь вручную.');
+    else if (short) showToast('Монет хватило не на весь путь', 'error', `Положено ${n} кл. Дорога оборвана — проложи остаток, когда будут монеты.`);
     else if (n && rail) showToast(n > 1 ? 'Рельсы проложены' : 'Клетка рельсов легла', 'success', n > 1 ? `${n} кл. от ближайших рельсов.` : 'Кликай дальше — путь потянется от уложенных рельсов.');
     else if (n) showToast(n > 1 ? 'Дорога проложена целиком' : 'Клетка дороги легла', 'success', n > 1 ? `${n} кл. по короткому пути.` : '');
     fog.recompute();
@@ -1876,6 +1915,24 @@
     r.roadPreview = null;
     paveList(type, path);
   }
+  // Пока шаг обучения — «поставь это здание», другие клетки не принимаются: игрок не тратит монеты
+  // и не перекрывает дорогу (обращения 2, 3, 6). После шага ограничение снимается.
+  function tutorialPlaceBlock(type, x, y) {
+    if (!type || !TE.BUILDINGS[type] || TE.BUILDINGS[type].isRoad) return '';
+    const g = (TE.QUESTS[quests.i] || {}).goal;
+    if (!g || g.id !== type) return '';
+    if (g.type !== 'build' && g.type !== 'build_staff' && g.type !== 'build_exit') return '';
+    if (hasBuilding(type)) return '';
+    const spot = suggestBuildTile(type);
+    if (!spot) return 'Свободного места у дороги нет. Снеси здание, которое закрыло путь, и поставь на стрелку.';
+    if (x !== spot.x || y !== spot.y) return 'В обучении здание ставится только туда, куда указывает стрелка.';
+    return '';
+  }
+  function pointAtClosedSpot() {
+    const bad = [...map.buildings].reverse().find(b => b.type !== 'forester_hut');
+    if (bad) { pointAtFoot(bad.x, bad.y, bad.w, bad.h, 'Снеси: закрыло место'); return; }
+    const el = $('tutorArrow'); if (el) el.hidden = true;
+  }
   function tryBuildAt(type, x, y) {
     const def = TE.BUILDINGS[type];
     if (!def) return;
@@ -1894,6 +1951,8 @@
       return;
     }
     if (def.isRoad) { layOptimalRoad(type, x, y); return; }
+    const spotBlock = tutorialPlaceBlock(type, x, y);
+    if (spotBlock) { showToast('Сюда нельзя', 'error', spotBlock); return; }
     if (exitActive()) {
       ensureExitRoad();
       const sw = def.size[0], sh = def.size[1];
@@ -2812,8 +2871,7 @@
       const hubName = storageBridgeGap(b) ? 'моста' : ((roadLinkFrom(b) && roadLinkFrom(b).def.name) || 'штаба');
       if (path && n) {
         roadBlock = `<div class="i-road-link"><span class="i-up-label">Кратчайшая дорога до ${U.esc(hubName)} · ${n} кл.</span>${U.cost(linkCost, state)}</div>`;
-        const paveOk = canRoad && afford;
-        actions = U.btn('Проложить дорогу', 'btn-primary', paveOk ? 'data-act="road-link"' : 'disabled', 'road')
+        actions = U.btn('Проложить дорогу', 'btn-primary', canRoad ? 'data-act="road-link"' : 'disabled', 'road')
           + U.btn('Вручную', 'btn-secondary', canRoad ? 'data-act="road-manual"' : 'disabled title="По заданию позже"', 'hammer')
           + actions;
         if (!afford && canRoad) {
@@ -2878,7 +2936,11 @@
         <button class="icon-btn i-close" data-act="close" title="Закрыть (Esc)">${U.I('close')}</button></header>
       <p class="i-desc">${TE.iconize(def.desc)}</p>
       ${infoStats(b)}${roadBlock}${extra}${actions ? `<div class="i-actions">${actions}</div>` : ''}`;
-    if (html !== lastInfoHTML) { infoEl.innerHTML = html; lastInfoHTML = html; }
+    if (html !== lastInfoHTML) {
+      infoEl.innerHTML = html; lastInfoHTML = html;
+      const roadBtn = infoEl.querySelector('[data-act="road-link"], [data-act="road-manual"]');
+      if (roadBtn && roadBtn.scrollIntoView) roadBtn.scrollIntoView({ block: 'nearest' });
+    }
     infoEl.hidden = false;
     fitInfoCard();
   }
@@ -2892,7 +2954,7 @@
     const bottom = panel && !panel.hidden ? panel.getBoundingClientRect().top : innerHeight;
     const room = Math.max(160, (bottom - rc.top - 8) / (k || 1));
     const v = Math.floor(room) + 'px';
-    if (infoEl.style.maxHeight !== v) { infoEl.style.maxHeight = v; infoEl.style.overflowY = 'auto'; }
+    if (infoEl.style.maxHeight !== v) { infoEl.style.maxHeight = v; infoEl.style.overflowY = 'auto'; infoEl.style.overflowX = 'hidden'; }
   }
   // B-17: журнал заданий тоже не уходит под нижнюю панель (900×640, масштаб 125%) — прокручивается
   function fitQuestPanel() {
@@ -2902,7 +2964,7 @@
     const k = q.offsetHeight ? rq.height / q.offsetHeight : 1;
     const bottom = panel && !panel.hidden ? panel.getBoundingClientRect().top : innerHeight;
     const v = Math.floor(Math.max(140, (bottom - rq.top - 8) / (k || 1))) + 'px';
-    if (q.style.maxHeight !== v) { q.style.maxHeight = v; q.style.overflowY = 'auto'; }
+    if (q.style.maxHeight !== v || q.style.overflowX !== 'hidden') { q.style.maxHeight = v; q.style.overflowY = 'auto'; q.style.overflowX = 'hidden'; }
   }
   addEventListener('resize', () => { fitInfoCard(); fitQuestPanel(); });
   infoEl.addEventListener('click', e => {
@@ -2914,7 +2976,7 @@
     else if (act === 'boiler-fuel' && selected) setBoilerFuel(selected, el.dataset.mode);
     else if (act === 'mill-mode' && selected) setMillMode(selected, el.dataset.mode);
     else if (act === 'buy-coal') { buyCoal(); renderInfoCard(); }
-    else if (act === 'open-trade') { if (selected && TE.Windows && TE.Windows.hasFor(selected)) TE.Windows.openFor(selected, selected.type === 'stone_market' ? 'barter' : 'sell'); else openTab('trade'); }
+    else if (act === 'open-trade') { selectBuilding(null); openTab('trade'); }
     else if (act === 'open-window') { if (selected && TE.Windows) TE.Windows.openFor(selected); }
     else if (act === 'build-more') buildMore(el.dataset.id);
     else if (act === 'assign-staff' && selected) assignStaff(selected);
@@ -3293,7 +3355,7 @@
     }
     else if (g.type === 'chain_lesson') {
       const bench = map.buildings.find(x => x.type === 'carpenter');
-      items.push({ name: 'Снять плотника — лесопилка встанет', cur: state.chainSaw ? 1 : 0, max: 1 });
+      items.push({ name: 'Снять плотника', cur: state.chainSaw ? 1 : 0, max: 1 });
       items.push({ name: 'Вернуть плотника', cur: state.chainSaw && bench && bench.staffArrived ? 1 : 0, max: 1 });
     }
     else if (g.type === 'road_dirt') items.push({ name: 'Грунтовая дорога', cur: Math.min(state.dirtRoadCount, g.n), max: g.n, unit: 'кл.' });
@@ -3450,7 +3512,7 @@
       const mill = map.buildings.find(b => b.type === 'water_mill');
       const bench = map.buildings.find(b => b.type === 'carpenter');
       if (mill && bench && !bench.staff) state.chainSaw = true;
-      if (state.chainSaw && bench && bench.staffArrived && mill && mill.problemCode !== 'bench-idle' && mill.problemCode !== 'no-bench') completeQuest();
+      if (state.chainSaw && bench && bench.staffArrived) completeQuest();
     } else if (g.type === 'build_all') {
       const doneCount = g.ids.filter(id => hasBuilding(id)).length;
       if (doneCount === g.ids.length) completeQuest();
@@ -3973,6 +4035,12 @@
     const avoid = { left: c.x - 36, top: c.y - 22, right: c.x + 36, bottom: c.y + 22 };
     aimArrow(c.x, c.y, text, true, avoid);
   }
+  // Передний угол следа (низ ромба на экране): подпись не садится на уже стоящий дом позади площадки.
+  function pointAtFront(x, y, w, h, text) {
+    const p = r.toScreen(x + w, y + h), z = r.cam.zoom;
+    const sx = (p.x - r.cam.x) * z + canvas.width / 2, sy = (p.y - r.cam.y) * z + canvas.height / 2;
+    aimArrow(sx, sy, text, true, { left: sx - 36, top: sy - 22, right: sx + 36, bottom: sy + 14 });
+  }
   function visibleEl(selector) {
     return [...document.querySelectorAll(selector)].find(n => {
       const a = n.getBoundingClientRect();
@@ -3998,7 +4066,7 @@
     if (!live) {
       const cost = String(id).startsWith('tech:') ? (TE.TECHS[String(id).slice(5)] || {}).cost : getBuildingCost(id);
       const miss = cost ? missingText(cost) : '';
-      if (miss) return pointAt(card.querySelector('button') || card, `Копи ресурсы: нужно ещё ${miss}`, false);
+      if (miss) return pointAt(card.querySelector('button') || card, shortResourceHint(cost), false);
     }
     const btn = live || card.querySelector('button') || card;
     return pointAt(btn, text, false);
@@ -4100,7 +4168,8 @@
       if (g.id && !hasBuilding(g.id)) {
         if (state.buildMode === g.id) {
           const spot = suggestBuildTile(g.id);
-          if (spot) { pointAtFoot(spot.x, spot.y, spot.w, spot.h, 'Поставь сюда'); return; }
+          if (spot) { pointAtFront(spot.x, spot.y, spot.w, spot.h, 'Поставь сюда'); return; }
+          pointAtClosedSpot(); return;
         }
         needCard(g.id, 'Нажми «Построить»'); return;
       }
@@ -4121,7 +4190,8 @@
       if (d.reqTech && !hasTech(d.reqTech)) { needCard('tech:' + d.reqTech, 'Изучи это'); return; }
       if (state.buildMode === g.id) {
         const spot = suggestBuildTile(g.id);
-        if (spot) { pointAtFoot(spot.x, spot.y, spot.w, spot.h, 'Поставь сюда'); return; }
+        if (spot) { pointAtFront(spot.x, spot.y, spot.w, spot.h, 'Поставь сюда'); return; }
+        pointAtClosedSpot(); return;
       }
       needCard(g.id, 'Нажми «Построить»'); return;
     }
@@ -4222,26 +4292,28 @@
     simStats[counter] += n;
     return n;
   }
-  function renderFrame(now) {
+  function renderFrame(wallNow) {
     r.guideTiles = guideActive() ? (state.guideRoad || []) : (exitActive() ? (state.exitRoad || []) : (r.roadPreview || null));
     if (Math.abs(r.cam.zoom - zoom.target) > 1e-4) {
       const z = r.cam.zoom + (zoom.target - r.cam.zoom) * 0.25;
       applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
     }
-    r.draw(now);
+    r.draw(simLast);   // рубка, пни, река — по часам симуляции, чтобы при ×10 картинка не отставала от расчёта
     drawSelection();
     updateTutorArrow();
     updateZoomIndicator();
     renderHUD();
-    if (selected && now - lastInfoRender > 500) { updateRoadPreviewForSelection(); renderInfoCard(); }
-    if (TE.Windows && TE.Windows.isOpen() && now - lastWinRender > 500) { lastWinRender = now; TE.Windows.refresh(); }
+    if (selected && wallNow - lastInfoRender > 500) { updateRoadPreviewForSelection(); renderInfoCard(); }
+    if (TE.Windows && TE.Windows.isOpen() && wallNow - lastWinRender > 500) { lastWinRender = wallNow; TE.Windows.refresh(); }
   }
   function loop() {
     if (!loopRunning) return;
-    const now = performance.now();
-    lastRafAt = now;
-    advanceSim(now, simLast < now - 2000 ? 40 : 12, 'rafSteps');   // после долгого простоя догоняем быстрее (с отрисовкой кадров)
-    renderFrame(now);
+    const wall = performance.now();
+    lastRafAt = wall;
+    const target = simTargetNow();
+    // ×10: за кадр надо пройти ~10 шагов; бюджет чуть выше, иначе скорость не дотягивает до десяти
+    advanceSim(target, target - simLast > 2000 ? 40 : (simScale > 1 ? 28 : 12), 'rafSteps');
+    renderFrame(wall);
     rafId = requestAnimationFrame(loop);
   }
   // Тик фона: rAF не идёт (вкладка скрыта/свёрнута) — двигаем симуляцию и автосохранение, канвас не рисуем
@@ -4251,7 +4323,7 @@
     if (!document.hidden && now - lastRafAt < 1000) return;   // вкладка видна и кадры идут — всё делает rAF
     simStats.bgTicks++;
     try {
-      advanceSim(now, 250, 'bgSteps');
+      advanceSim(simTargetNow(), simScale > 1 ? 280 : 250, 'bgSteps');
       if (now - lastBgHud >= 1000) { lastBgHud = now; renderHUD(); }
       if (TE.Cloud && TE.Cloud.tick) TE.Cloud.tick();   // автосохранение не должно ждать душимый таймер главного потока
     } catch (e) { console.error('[bgTick]', e); }
@@ -4282,7 +4354,7 @@
   document.addEventListener('visibilitychange', () => {
     if (!loopRunning || document.hidden) return;
     lastRafAt = performance.now();
-    advanceSim(performance.now(), 150, 'bgSteps');   // быстро догоняем остаток до первого кадра
+    advanceSim(simTargetNow(), 150, 'bgSteps');   // быстро догоняем остаток до первого кадра
   });
   addEventListener('pagehide', () => { if (bgWorker) { try { bgWorker.terminate(); } catch (e) {} } });
 
@@ -4422,7 +4494,7 @@
     quests.done = (s.quests && Array.isArray(s.quests.done)) ? s.quests.done.slice() : [];
     quests.transitioning = false;
     const nowT = performance.now();
-    lastWorkerTime = nowT; lastProdTick = nowT; simLast = nowT;
+    syncSimClock(nowT); lastProdTick = nowT;
     fog.recompute();
     if (s.cam && Number.isFinite(s.cam.x) && Number.isFinite(s.cam.y)) {
       r.cam.x = s.cam.x; r.cam.y = s.cam.y;
@@ -4442,7 +4514,7 @@
   resize();
   renderUI();
   renderQuestPanel();
-  window.TE.game = { stopLoop, simClock: () => simLast, simStats, map, fog, state, r, zoom, ZOOM, quests, renderUI, setPanelCollapsed, selectBuilding, setBuildMode, completeQuest, debugCompleteStep, openTorvaldDialog, advanceTorvaldDialog, dialogState, showToast };
+  window.TE.game = { stopLoop, simClock: () => simLast, simScale: () => simScale, setSimScale, simStats, map, fog, state, r, zoom, ZOOM, quests, renderUI, setPanelCollapsed, selectBuilding, setBuildMode, completeQuest, debugCompleteStep, openTorvaldDialog, advanceTorvaldDialog, dialogState, showToast };
   // API для окон зданий (js/windows/*): только чтение состояния и вызов существующих действий, без своей экономики
   window.TE.game.actions = {
     upgradeStorage, sellOrder, barterStone, completeMegaProject, buyTech, openTab, setBuildMode, selectBuilding, buildMore, focusBuilding,

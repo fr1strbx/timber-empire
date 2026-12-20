@@ -270,7 +270,7 @@ window.TE = window.TE || {};
         return `<div class="w-grid cols-3">
           ${Wg.sec('', Wg.art(c.sel.thumb(c.sel.spriteKey(c.b)), 'sapling') + Wg.rows([['Лесничих', `${c.sel.countBuildings('nursery')}`], ['Вид питомника', `ур. ${c.b.level || 1} (5 и 10 саженцев)`]]), '')}
           ${Wg.sec('Посадки', Wg.kpis([Wg.kpi('sapling', s.saplingsPlanted, 'высажено'), Wg.kpi('clock', stumps, 'пней ждут')])
-            + Wg.rows([['Отрастание пня', '6 с вместо 18 с, пока лесничий на месте'], ['Лесничий', 'сажает сам, бонус гаснет, если снять его или плотника']]), '', 'spruce')}
+            + Wg.rows([['Отрастание пня', '6 с вместо 18 с, пока лесничий на месте'], ['Лесничий', 'сажает сам, бонус гаснет, только если снять его']]), '', 'spruce')}
           ${Wg.sec('Условие эпохи', Wg.bar(s.saplingsPlanted, R, 'Высадить саженцы', { goodWhenFull: true }), '', 'flag')}
         </div>`;
       } },

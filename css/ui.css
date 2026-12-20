@@ -133,7 +133,7 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 .z-val:hover { background: rgba(255,225,180,.12); }
 
 /* ===== Поручение ===== */
-#quest { position: fixed; z-index: 15; right: 10.5px; top: 73px; width: 292.5px; padding: 10.5px 12px; transition: transform .28s cubic-bezier(.22,1,.36,1), box-shadow .28s ease; }
+#quest { position: fixed; z-index: 15; right: 10.5px; top: 73px; width: 292.5px; padding: 10.5px 12px; overflow-x: hidden; transition: transform .28s cubic-bezier(.22,1,.36,1), box-shadow .28s ease; }
 #quest::before { content: ''; position: absolute; left: -2px; right: -2px; top: -7px; height: 10.5px; border-radius: 5px;
   background: linear-gradient(180deg, #a0703c, #6a4220); border: 1.5px solid var(--oak-edge); }
 .q-head { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
@@ -416,11 +416,11 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 
 /* ===== Режим стройки ===== */
 @keyframes hintSlideUp {
-  0% { opacity: 0; transform: translateY(8.5px); }
-  100% { opacity: 1; transform: translateY(0); }
+  0% { opacity: 0; transform: translateX(-50%) translateY(8.5px); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
-#buildHint { position: fixed; z-index: 19; left: 10.5px; bottom: 261px; display: flex; align-items: center; gap: 14px; padding: 6px 12px 6px 7px; font-size: 12px; font-weight: 700; color: #f4dfb4;
-  transition: bottom .32s cubic-bezier(.22,1,.36,1); animation: hintSlideUp .22s cubic-bezier(.22,1,.36,1); }
+#buildHint { position: fixed; z-index: 19; left: 50%; bottom: 261px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 6px 12px 6px 7px; font-size: 12px; font-weight: 700; color: #f4dfb4;
+  max-width: calc(100vw - 122px); transition: bottom .32s cubic-bezier(.22,1,.36,1); animation: hintSlideUp .22s cubic-bezier(.22,1,.36,1); }
 .h-what { display: flex; align-items: center; gap: 6px; font-family: var(--f-head); font-weight: 400; font-size: 14px; color: #ffe7b0; padding-right: 8.5px; border-right: 2px solid rgba(20,8,2,.45); white-space: nowrap; }
 .h-ico { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
 .h-ico img { max-width: 100%; max-height: 100%; } .h-ico .ico { width: 21px; height: 21px; }
