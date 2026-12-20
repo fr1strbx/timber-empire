@@ -3024,11 +3024,21 @@
   let resPage = 1;
   try { resPage = localStorage.getItem('te_resbar_page') === '2' ? 2 : 1; } catch (e) { /* без localStorage — первая страница */ }
   resbarEl.addEventListener('click', e => {
-    if (!e.target.closest('[data-act="res-page"]')) return;
-    resPage = resPage === 2 ? 1 : 2;
-    try { localStorage.setItem('te_resbar_page', String(resPage)); } catch (err) { /* не сохраняем */ }
-    renderHUD();
+    if (e.target.closest('[data-act="res-page"]')) {
+      resPage = resPage === 2 ? 1 : 2;
+      try { localStorage.setItem('te_resbar_page', String(resPage)); } catch (err) { /* не сохраняем */ }
+      renderHUD();
+      return;
+    }
+    if (e.target.closest('[data-act="coin-src"]')) { e.stopPropagation(); toggleCoinPop(); }
   });
+  document.addEventListener('pointerdown', e => {
+    const pop = $('coinPop');
+    if (!pop || pop.hidden) return;
+    if (e.target.closest('#coinPop') || e.target.closest('[data-act="coin-src"]')) return;
+    pop.hidden = true;
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const pop = $('coinPop'); if (pop) pop.hidden = true; } });
   function renderHUD() {
     const wu = workersUsed();
     const wf = workersFree();
@@ -3040,7 +3050,7 @@
     const page2 = state.era >= 2 && resPage === 2;
     const key = [state.era, state.incomeMult, state.coins, state.logs, state.beams, state.planks, state.stone, state.storageCap, wu, wf, state.workersTotal, cuttersCount, forestersCount, carpentersCount, sawyersCount, state.saplingsPlanted,
       page2, state.chips, state.coal, state.iron, state.paper, state.sleepers].join('|');
-    if (key === lastHUDKey) return;
+    if (key === lastHUDKey) { if (coinPopOpen()) fillCoinPop(); return; }
     lastHUDKey = key;
     const cap = state.storageCap;
     // Эпоха 2: ресурсов девять — бар листается между лесной и промышленной группой (монеты видны всегда)
@@ -3058,7 +3068,7 @@
     const pager = state.era >= 2 ? `<button class="rb-page" data-act="res-page" title="${page2 ? 'Показать лесные ресурсы' : 'Показать промышленные ресурсы'}">${U.I(page2 ? 'logs' : 'coal')}<span>${page2 ? '2/2' : '1/2'}</span></button>` : '';
     resbarEl.innerHTML = `
       <div class="rb-brand"><span class="rb-title">Timber Empire</span><span class="rb-era">${state.era === 1 ? 'Эпоха 1 · Гильдии и Ремесло' : state.era === 2 ? 'Эпоха 2 · Паровой век' : 'Эпоха 3 · Моторизация и Химия'}</span><span class="rb-mult" title="Множитель дохода">×${state.incomeMult}</span></div>
-      <div class="rb-group">${U.resItem('coins', 'coins', state.coins, { label: 'Монеты', title: 'Монеты' })}</div>
+      <div class="rb-group">${U.resItem('coins', 'coins', state.coins, { label: 'Монеты', title: 'Нажми — откуда берётся прибыль', act: 'coin-src' })}</div>
       <div class="rb-group${page2 ? ' rb-steam' : ''}">${page2 ? steamGroup : woodGroup}${pager}
       </div>
       <div class="rb-group rb-people">
@@ -3073,6 +3083,76 @@
     }
     prevVals = now;
     applyDeltas();
+    if (coinPopOpen()) fillCoinPop();
+  }
+  function coinPopOpen() { const pop = $('coinPop'); return !!(pop && !pop.hidden); }
+  function ensureCoinPop() {
+    let pop = $('coinPop');
+    if (pop) return pop;
+    pop = document.createElement('div');
+    pop.id = 'coinPop';
+    pop.className = 'wood nails';
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    return pop;
+  }
+  function toggleCoinPop() {
+    const pop = ensureCoinPop();
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) fillCoinPop();
+  }
+  function coinRow(ok, title, text) {
+    return `<p class="cp-row ${ok ? 'is-on' : 'is-off'}"><b>${U.esc(title)}</b>${text}</p>`;
+  }
+  // Откуда капают монеты: обоз пункта, ручная продажа и (в Эпохе 2) эшелон станции.
+  function fillCoinPop() {
+    const pop = ensureCoinPop();
+    const per = exportEarn();
+    const docks = map.buildings.filter(b => b.type === 'loading');
+    const ready = docks.filter(b => isReady(b));
+    const keep = logsReserved();
+    const rolling = ready.length && state.logs >= 18 && state.logs - 2 >= keep;
+    let wagon;
+    if (!docks.length) wagon = coinRow(false, 'Обоз', 'Погрузочного пункта нет. Сами монеты не копятся — их привозит обоз из Города, когда пункт стоит и на складе есть брёвна.');
+    else if (rolling) wagon = coinRow(true, 'Обоз идёт', `Каждые 2,4 с каждый готовый пункт отдаёт 2 бревна и привозит <b>+${per}</b> монет. Готовых пунктов: ${ready.length}. Порог — 18 брёвен, сверх резерва ${keep || 0}.`);
+    else if (!ready.length) wagon = coinRow(false, 'Обоз стоит', `${U.esc(docks[0].problemText || 'Нет дороги до склада.')} Когда поедет — <b>+${per}</b> монет за рейс.`);
+    else wagon = coinRow(false, 'Обоз ждёт брёвна', `На складе ${Math.floor(state.logs)}${keep ? `, из них ${keep} в резерве` : ''}. Нужно 18 и ещё 2 сверх резерва. Рейс привезёт <b>+${per}</b> монет.`);
+    const manual = hasBuilding('loading')
+      ? coinRow(true, 'Продажа вручную', `Не сама: вкладка «Торговля и тракт». 10 брёвен → <b>${sellEarn(15)}</b> монет, 5 бруса → <b>${sellEarn(22)}</b> монет.`)
+      : '';
+    const bits = [];
+    if (state.dirtRoadCount > 0) bits.push('грунтовые дороги +10%');
+    if (state.pavedRoadCount > 0) bits.push('мостовая +20%');
+    if (hasTech('wholesale_wagons')) bits.push('оптовые обозы ×1,5');
+    bits.push(`множитель эпохи ×${state.incomeMult}`);
+    const bonus = `<p class="cp-row cp-note"><b>Почему столько</b>${bits.join(', ')}. База рейса — 3 монеты, меньше трёх после надбавок не бывает.</p>`;
+    let train = '';
+    if (state.era >= 2) {
+      const st = stationOf();
+      const sec = (stationCycleMs() / 1000).toFixed(1).replace('.', ',');
+      if (!st) train = coinRow(false, 'Эшелон', 'Ж/д станции нет. Доски, шпалы и бумагу в монеты переводит станция.');
+      else if (!stationReady(st)) train = coinRow(false, 'Эшелон стоит', U.esc(st.problemText || 'Нужны машинист и рельсы до склада.'));
+      else {
+        const B = TE.STATION.batch;
+        const parts = Object.keys(B).map(k => {
+          const price = Math.round(B[k] * unitPrice(k) * state.incomeMult);
+          const free = (state[k] || 0) - reserveFor(k);
+          const go = free >= B[k];
+          return `${B[k]} ${U.esc(resGen(k))} → +${price}${go ? '' : ' — сейчас не хватает или держим в резерве'}`;
+        });
+        train = coinRow(true, 'Эшелон', `Каждые ${sec} с, если товара больше резерва: ${parts.join('; ')}.`);
+      }
+    }
+    pop.innerHTML = `<h3>Откуда прибыль</h3>${wagon}${manual}${train}${bonus}`;
+    const chip = resbarEl.querySelector('[data-res="coins"]');
+    if (!chip) return;
+    const box = chip.getBoundingClientRect();
+    const width = pop.offsetWidth || 320;
+    let left = box.left;
+    if (left + width > innerWidth - 8) left = innerWidth - 8 - width;
+    if (left < 8) left = 8;
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(box.bottom + 8) + 'px';
   }
   const deltaTimers = {};
   const deltaShown = {};

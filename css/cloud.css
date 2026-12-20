@@ -56,6 +56,19 @@
 .cl-tab .cl-badge { position: static; margin-left: 4px; }
 /* карточка здания сдвинута правее панели аккаунта */
 #infoCard { left: 86px; z-index: 22; }
+/* Клик по монетам: откуда берётся прибыль */
+.res-coins.is-click { cursor: pointer; }
+.res-coins.is-click:hover { filter: brightness(1.12); }
+#coinPop { position: fixed; z-index: 40; width: min(360px, calc(100vw - 16px)); padding: 10px 12px 12px; color: var(--parch); }
+#coinPop[hidden] { display: none; }
+#coinPop h3 { font-family: var(--f-head); font-weight: 400; font-size: 17px; margin: 0 0 8px; color: #ffe7b0; }
+#coinPop .cp-row { margin: 0 0 8px; font-size: 12.5px; line-height: 1.4; }
+#coinPop .cp-row:last-child { margin: 0; }
+#coinPop .cp-row > b:first-child { display: block; font-size: 12px; letter-spacing: .02em; margin-bottom: 1px; }
+#coinPop .cp-row b { color: #ffe7b0; }
+#coinPop .cp-row.is-on { color: #d7ecb4; }
+#coinPop .cp-row.is-off { color: #ffd0b8; }
+#coinPop .cp-note { color: #ecd6aa; }
 @media (max-height: 820px) {
   #cloudDock { gap: 5px; padding: 6px 8px; }
   #cloudDock .cl-user { padding-bottom: 4px; }

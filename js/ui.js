@@ -44,7 +44,9 @@ TE.UI = (function () {
     const pct = o.cap ? Math.round(val / o.cap * 100) : null;
     const lvl = pct == null ? '' : pct >= 100 ? ' is-full' : pct >= 80 ? ' is-warn' : '';
     const zero = !o.text && val === 0 ? ' is-zero' : '';
-    return `<div class="res res-${kind}${lvl}${zero}" data-res="${kind}" title="${esc(o.title || o.label)}">${I(icon)}
+    const click = o.act ? ' is-click' : '';
+    const act = o.act ? ` data-act="${esc(o.act)}"` : '';
+    return `<div class="res res-${kind}${lvl}${zero}${click}" data-res="${kind}"${act} title="${esc(o.title || o.label)}">${I(icon)}
       <span class="res-text"><span class="res-label">${o.label}</span>
       <span class="res-val">${o.text != null ? o.text : val}${o.cap ? `<span class="res-cap">/${o.cap}</span>` : ''}<span class="res-delta"></span></span></span>
       ${pct != null ? `<span class="res-bar"><i style="width:${Math.min(100, pct)}%"></i></span>` : ''}</div>`;
