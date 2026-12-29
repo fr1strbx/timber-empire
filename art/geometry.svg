@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<rect width="1600" height="1180" fill="#182c26"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#f2e3b7">
+<text x="60" y="54" font-size="20" fill="#dfb960" text-anchor="start" font-weight="700">TIMBER EMPIRE    /    PLACEMENT REFERENCE</text>
+<text x="60" y="112" font-size="45" fill="#fff3d4" text-anchor="start" font-weight="700">Ground footprints</text>
+<text x="1540" y="68" font-size="22" fill="#fff3d4" text-anchor="end" font-weight="400">128 × 64 world pixels per cell     •     Zoom independent</text>
+<text x="1540" y="110" font-size="20" fill="#bfcebf" text-anchor="end" font-weight="400">+x  (64, 32)      +y  (−64, 32)      •      Daylight from upper left</text>
+<g transform="translate(60,150)">
+<rect width="730" height="431" fill="#233c32" rx="14"/>
+<text x="26" y="47" font-size="31" fill="#fff3d4" text-anchor="start" font-weight="700">2 × 2</text>
+<text x="704" y="44" font-size="19" fill="#d0d7be" text-anchor="end" font-weight="400">256 × 128 world px</text>
+<polygon points="365,147.6 505.8,218 365,288.4 224.2,218" fill="#3e654d" stroke="#e5bc65" stroke-width="4"/>
+<line x1="435.4" y1="182.8" x2="294.6" y2="253.2" stroke="#749c80" stroke-width="2"/>
+<line x1="294.6" y1="182.8" x2="435.4" y2="253.2" stroke="#749c80" stroke-width="2"/>
+<circle cx="365" cy="218" r="4" fill="#bcd6bd"/>
+<circle cx="308.68" cy="246.16" r="8" fill="#64f8ed"/>
+<circle cx="365" cy="147.6" r="6" fill="#faf3d2"/>
+<text x="365" y="132.6" font-size="16" fill="#faf3d2" text-anchor="middle" font-weight="700">T (0, 0)</text>
+<circle cx="505.8" cy="218" r="6" fill="#faf3d2"/>
+<text x="520.8" y="224" font-size="16" fill="#faf3d2" text-anchor="start" font-weight="700">R (128, 64)</text>
+<circle cx="365" cy="288.4" r="8" fill="#ff9473"/>
+<text x="365" y="318.4" font-size="16" fill="#ff9473" text-anchor="middle" font-weight="700">B (0, 128)</text>
+<circle cx="224.2" cy="218" r="6" fill="#faf3d2"/>
+<text x="209.2" y="224" font-size="16" fill="#faf3d2" text-anchor="end" font-weight="700">L (-128, 64)</text>
+<text x="26" y="410" font-size="17" fill="#d9e3cc" text-anchor="start" font-weight="400">Square lots    •    Tenement spawn (1, 1.8)</text>
+</g>
+<g transform="translate(810,150)">
+<rect width="730" height="431" fill="#233c32" rx="14"/>
+<text x="26" y="47" font-size="31" fill="#fff3d4" text-anchor="start" font-weight="700">2 × 3</text>
+<text x="704" y="44" font-size="19" fill="#d0d7be" text-anchor="end" font-weight="400">320 × 160 world px</text>
+<polygon points="400.2,130 541,200.4 329.8,306 189,235.6" fill="#3e654d" stroke="#e5bc65" stroke-width="4"/>
+<line x1="470.6" y1="165.2" x2="259.4" y2="270.8" stroke="#749c80" stroke-width="2"/>
+<line x1="329.8" y1="165.2" x2="470.6" y2="235.6" stroke="#749c80" stroke-width="2"/>
+<line x1="259.4" y1="200.4" x2="400.2" y2="270.8" stroke="#749c80" stroke-width="2"/>
+<circle cx="365" cy="218" r="4" fill="#bcd6bd"/>
+<circle cx="438.92" cy="251.44" r="8" fill="#64f8ed"/>
+<circle cx="400.2" cy="130" r="6" fill="#faf3d2"/>
+<text x="400.2" y="115" font-size="16" fill="#faf3d2" text-anchor="middle" font-weight="700">T (0, 0)</text>
+<circle cx="541" cy="200.4" r="6" fill="#faf3d2"/>
+<text x="556" y="206.4" font-size="16" fill="#faf3d2" text-anchor="start" font-weight="700">R (128, 64)</text>
+<circle cx="329.8" cy="306" r="8" fill="#ff9473"/>
+<text x="329.8" y="336" font-size="16" fill="#ff9473" text-anchor="middle" font-weight="700">B (-64, 160)</text>
+<circle cx="189" cy="235.6" r="6" fill="#faf3d2"/>
+<text x="174" y="241.6" font-size="16" fill="#faf3d2" text-anchor="end" font-weight="700">L (-192, 96)</text>
+<text x="26" y="410" font-size="17" fill="#d9e3cc" text-anchor="start" font-weight="400">Workers’ entry (2, 1.45)    •    River mill uses the same lot</text>
+</g>
+<g transform="translate(60,601)">
+<rect width="730" height="431" fill="#233c32" rx="14"/>
+<text x="26" y="47" font-size="31" fill="#fff3d4" text-anchor="start" font-weight="700">3 × 3</text>
+<text x="704" y="44" font-size="19" fill="#d0d7be" text-anchor="end" font-weight="400">384 × 192 world px</text>
+<polygon points="365,112.39999999999999 576.2,218 365,323.6 153.79999999999998,218" fill="#3e654d" stroke="#e5bc65" stroke-width="4"/>
+<line x1="435.4" y1="147.6" x2="224.2" y2="253.2" stroke="#749c80" stroke-width="2"/>
+<line x1="505.8" y1="182.8" x2="294.6" y2="288.4" stroke="#749c80" stroke-width="2"/>
+<line x1="294.6" y1="147.6" x2="505.8" y2="253.2" stroke="#749c80" stroke-width="2"/>
+<line x1="224.2" y1="182.8" x2="435.4" y2="288.4" stroke="#749c80" stroke-width="2"/>
+<circle cx="365" cy="218" r="4" fill="#bcd6bd"/>
+<circle cx="365" cy="112.39999999999999" r="6" fill="#faf3d2"/>
+<text x="365" y="97.39999999999999" font-size="16" fill="#faf3d2" text-anchor="middle" font-weight="700">T (0, 0)</text>
+<circle cx="576.2" cy="218" r="6" fill="#faf3d2"/>
+<text x="591.2" y="224" font-size="16" fill="#faf3d2" text-anchor="start" font-weight="700">R (192, 96)</text>
+<circle cx="365" cy="323.6" r="8" fill="#ff9473"/>
+<text x="365" y="353.6" font-size="16" fill="#ff9473" text-anchor="middle" font-weight="700">B (0, 192)</text>
+<circle cx="153.79999999999998" cy="218" r="6" fill="#faf3d2"/>
+<text x="138.79999999999998" y="224" font-size="16" fill="#faf3d2" text-anchor="end" font-weight="700">L (-192, 96)</text>
+<text x="26" y="410" font-size="17" fill="#d9e3cc" text-anchor="start" font-weight="400">Steam sawmill and pulp mill</text>
+</g>
+<g transform="translate(810,601)">
+<rect width="730" height="431" fill="#233c32" rx="14"/>
+<text x="26" y="47" font-size="31" fill="#fff3d4" text-anchor="start" font-weight="700">2 × 4</text>
+<text x="704" y="44" font-size="19" fill="#d0d7be" text-anchor="end" font-weight="400">384 × 192 world px</text>
+<polygon points="435.4,112.39999999999999 576.2,182.8 294.6,323.6 153.79999999999998,253.2" fill="#3e654d" stroke="#e5bc65" stroke-width="4"/>
+<line x1="505.8" y1="147.6" x2="224.2" y2="288.4" stroke="#749c80" stroke-width="2"/>
+<line x1="365" y1="147.6" x2="505.8" y2="218" stroke="#749c80" stroke-width="2"/>
+<line x1="294.6" y1="182.8" x2="435.4" y2="253.2" stroke="#749c80" stroke-width="2"/>
+<line x1="224.2" y1="218" x2="365" y2="288.4" stroke="#749c80" stroke-width="2"/>
+<circle cx="365" cy="218" r="4" fill="#bcd6bd"/>
+<circle cx="435.4" cy="112.39999999999999" r="6" fill="#faf3d2"/>
+<text x="435.4" y="97.39999999999999" font-size="16" fill="#faf3d2" text-anchor="middle" font-weight="700">T (0, 0)</text>
+<circle cx="576.2" cy="182.8" r="6" fill="#faf3d2"/>
+<text x="591.2" y="188.8" font-size="16" fill="#faf3d2" text-anchor="start" font-weight="700">R (128, 64)</text>
+<circle cx="294.6" cy="323.6" r="8" fill="#ff9473"/>
+<text x="294.6" y="353.6" font-size="16" fill="#ff9473" text-anchor="middle" font-weight="700">B (-128, 192)</text>
+<circle cx="153.79999999999998" cy="253.2" r="6" fill="#faf3d2"/>
+<text x="138.79999999999998" y="259.2" font-size="16" fill="#faf3d2" text-anchor="end" font-weight="700">L (-256, 128)</text>
+<text x="26" y="410" font-size="17" fill="#d9e3cc" text-anchor="start" font-weight="400">Rail station    •    Long axis runs along +y</text>
+</g>
+<text x="60" y="1095" font-size="20" fill="#fde7b5" text-anchor="start" font-weight="400">Coral  B   /   frame anchor       •       Cyan   /   fixed home access       •       Other roads connect orthogonally</text>
+<text x="60" y="1137" font-size="20" fill="#c2d4c8" text-anchor="start" font-weight="400">No ground contact may extend beyond the lot. Roofs and upper storeys may project over cells behind the building.</text>
+</g></svg>
