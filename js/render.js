@@ -17,8 +17,20 @@ TE.Renderer = class {
     this.buildRiverGeometry(); this.grassV2 = this.useGrassV2(); this.groundLayer = this.buildGround(); this.fogVer = -1;
   }
   toScreen(x, y) { return { x: (x - y) * this.TW / 2, y: (x + y) * this.TH / 2 }; }
-  toTile(px, py) { const z = this.cam.zoom, wx = (px - this.canvas.width / 2) / z + this.cam.x, wy = (py - this.canvas.height / 2) / z + this.cam.y;
-    const a = wx / (this.TW / 2), b = wy / (this.TH / 2); return { x: Math.floor((a + b) / 2), y: Math.floor((b - a) / 2) }; }
+  gridPoint(px, py) {
+    const p = this.screenToWorld(px, py);
+    return { x: p.x / this.TW + p.y / this.TH, y: p.y / this.TH - p.x / this.TW };
+  }
+  // Полуоткрытые клетки. Погрешность обратного преобразования у целой границы не должна менять клетку.
+  toTile(px, py, w = 1, h = 1) {
+    const p = this.gridPoint(px, py);
+    return { x: Math.floor(p.x - (w - 1) / 2 + 1e-10), y: Math.floor(p.y - (h - 1) / 2 + 1e-10) };
+  }
+  footprint(x, y, w, h) {
+    const T = this.toScreen(x, y), R = this.toScreen(x + w, y);
+    const B = this.toScreen(x + w, y + h), L = this.toScreen(x, y + h);
+    return { T, R, B, L, cx: (T.x + B.x) / 2, cy: (T.y + B.y) / 2, span: R.x - L.x };
+  }
   centerOn(x, y) { const p = this.toScreen(x, y); this.cam.x = p.x; this.cam.y = p.y; }
   diamond(ctx, sx, sy) { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + this.TW / 2, sy + this.TH / 2); ctx.lineTo(sx, sy + this.TH); ctx.lineTo(sx - this.TW / 2, sy + this.TH / 2); ctx.closePath(); }
   mapPath(ctx) { const { W, H } = this.map, a = this.toScreen(0, 0), b = this.toScreen(W, 0), c = this.toScreen(W, H), d = this.toScreen(0, H);
@@ -197,31 +209,39 @@ TE.Renderer = class {
     // 2) Мост через реку (ассет bridge_wood)
     if (map.bridge && fog.get(map.bridge.x, Math.floor(map.bridge.y0 + 1)) > 0) this.drawBridge(map.bridge, now);
 
-    // 3) Объекты карты в порядке изометрической глубины (s = x + y): рисуются только открытые и доступные клетки (fog === 2).
-    // Рабочие встроены в этот же порядок (баг 4): каждый рисуется после своей диагонали, а здание, за которым он стоит, — позже него.
-    // t68u: рабочие рисуются после всех объектов, а части, которые закрывает стоящее перед ними здание, перекрываются
-    // этим зданием по силуэту рабочего (drawWorkersOccluded). Порядок по диагоналям для рабочих больше не используется.
+    // 3) Видимые объекты. Точка переднего угла может быть за краем экрана, пока крыша ещё видна.
     this._badges = [];
     this._labelQ = [];
-    for (let s = 0; s < map.W + map.H - 1; s++) { for (let x = Math.max(0, s - map.H + 1); x <= Math.min(s, map.W - 1); x++) {
-      const t = map.at(x, s - x), p = this.toScreen(t.x, t.y);
-      if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
-      const f = fog.get(t.x, t.y); if (f !== 2) continue;
+    const objects = [];
+    for (let s = 0; s < map.W + map.H - 1; s++) {
+      for (let x = Math.max(0, s - map.H + 1); x <= Math.min(s, map.W - 1); x++) {
+        const t = map.at(x, s - x), o = t.obj;
+        if (o === O.BUILDING) {
+          const b = t.building;
+          if (b.x + b.w - 1 !== x || b.y + b.h - 1 !== t.y) continue;
+        } else {
+          if (o !== O.TREE && o !== O.RARE_TREE && o !== O.STUMP && o !== O.RAPIDS && o !== O.MEGA_RES) continue;
+          const p = this.toScreen(x, t.y);
+          if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
+        }
+        if (fog.get(x, t.y) === 2) objects.push(t);
+      }
+    }
+    this.drawOrder = this.depthOrder(objects);
+    for (const t of this.drawOrder) {
+      const p = this.toScreen(t.x, t.y);
       const cx = p.x + (t.ox || 0), cy = p.y + TH / 2 + (t.oy || 0);
       if (t.obj === O.TREE) this.drawTree(cx, cy, '#2f7d32', '#1f5e22', t, false);
       else if (t.obj === O.RARE_TREE) this.drawTree(cx, cy, '#c0392b', '#8e2a20', t, true);
       else if (t.obj === O.STUMP) this.drawStump(cx, cy, t, now);
-      else if (t.obj === O.RAPIDS && f === 2) this.drawRapids(p.x, p.y + TH / 2, t, now);
-      else if (t.obj === O.MEGA_RES && f === 2) {
+      else if (t.obj === O.RAPIDS) this.drawRapids(p.x, p.y + TH / 2, t, now);
+      else if (t.obj === O.MEGA_RES) {
         const rx = p.x, ry = p.y + TH / 2;
         ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(rx, ry + 3, 24, 10, 0, 0, 7); ctx.fill();
         ctx.fillStyle = '#9e9e9e'; ctx.beginPath(); ctx.moveTo(rx - 22, ry + 6); ctx.lineTo(rx - 8, ry - 22); ctx.lineTo(rx + 6, ry - 10); ctx.lineTo(rx + 22, ry + 6); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#555'; ctx.stroke();
         this.label(rx, ry - 28, 'Каменная гряда (+20% камня Рынку рядом)', 13, '#e8e2d5', 'stone');
       }
-      else if (t.obj === O.BUILDING && t.building.x + t.building.w - 1 === t.x && t.building.y + t.building.h - 1 === t.y) {
-        this.drawBuilding(t.building, now);
-      }
-    }
+      else if (t.obj === O.BUILDING) this.drawBuilding(t.building, now);
     }
     const lq = this._labelQ; this._labelQ = null;
     this.drawWorkersOccluded(now);
@@ -525,11 +545,45 @@ TE.Renderer = class {
   }
 
   // Деревья с исправленной центровкой ствола, прикорневой тенью и дерновой кочкой (без левитации!)
+  // Сохраняем порядок диагоналей, но для широких зданий сравниваем целые участки.
+  // Если по одной оси есть перекрытие, по второй ближний участок должен рисоваться последним.
+  depthOrder(tiles) {
+    const behind = new Map(), seen = new Set(), result = [];
+    const before = (a, b) => {
+      if (!behind.has(b)) behind.set(b, []);
+      behind.get(b).push(a);
+    };
+    for (const t of tiles) {
+      if (t.obj !== TE.OBJ.BUILDING) continue;
+      const b = t.building;
+      for (const u of tiles) {
+        if (t === u) continue;
+        const p = u.obj === TE.OBJ.BUILDING ? u.building : u;
+        const right = p.x + (p.w || 1), end = p.y + (p.h || 1);
+        if (p.x < b.x + b.w && right > b.x) {
+          if (end <= b.y) before(u, t);
+          if (p.y >= b.y + b.h) before(t, u);
+        } else if (p.y < b.y + b.h && end > b.y) {
+          if (right <= b.x) before(u, t);
+          if (p.x >= b.x + b.w) before(t, u);
+        }
+      }
+    }
+    const visit = t => {
+      if (seen.has(t)) return;
+      seen.add(t);
+      if (behind.has(t)) behind.get(t).forEach(visit);
+      result.push(t);
+    };
+    tiles.forEach(visit);
+    return result;
+  }
+
   drawTree(cx, cy, c1, c2, t, rare) {
     const ctx = this.ctx, s = 0.8 + (t.variant % 7) / 15, h = 70 * s;
-    const oak = rare || TE.hash2(t.x, t.y, 777) < 0.3, img = this.imgs[oak ? 'tree_oak' : 'tree_spruce'];
-    if (img && img.width) {
-      const sc = 0.84 + (t.variant % 7) / 22, w = (oak ? 98 : 72) * sc, ih = img.height * w / img.width;
+    const rect = this.treeSpriteRect(t);
+    if (rect) {
+      const w = rect.crown;
       // 1) Широкая мягкая тень кроны и плотная корневая тень под стволом
       const gr = ctx.createRadialGradient(cx, cy, 2, cx, cy, w * 0.36);
       gr.addColorStop(0, 'rgba(18,32,12,0.58)');
@@ -540,10 +594,7 @@ TE.Renderer = class {
       // 2) Прикорневая мшисто-земляная подушка под срезом корней
       ctx.fillStyle = '#365824';
       ctx.beginPath(); ctx.ellipse(cx, cy + 1, w * 0.15, w * 0.065, 0, 0, 7); ctx.fill();
-      // 3) Спрайт дерева: центр ствола находится на 0.53*w, а подошва ствола сажается на cy - ih*0.91 (вглубь кочки!)
-      const trunkCenterRatio = 0.53;
-      const baseAnchorRatio = oak ? 0.915 : 0.91;
-      ctx.drawImage(img, cx - w * trunkCenterRatio, cy - ih * baseAnchorRatio, w, ih);
+      ctx.drawImage(rect.img, rect.x, rect.y, rect.w, rect.h);
       // 4) Несколько пучков травы поверх основания корней, чтобы ствол «врос» в землю
       ctx.fillStyle = '#4e8c2f';
       for (let i = -2; i <= 2; i++) {
@@ -551,7 +602,7 @@ TE.Renderer = class {
         ctx.ellipse(cx + i * 4.5, cy + 2 + (i % 2), 3.5, 2, 0, 0, 7);
         ctx.fill();
       }
-      if (rare) this.label(cx, cy - ih * baseAnchorRatio - 6, 'Ценная порода', 16, '#fff', 'gem');
+      if (rare) this.label(cx, rect.y - 6, 'Ценная порода', 16, '#fff', 'gem');
       return;
     }
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(cx, cy, 18 * s, 8 * s, 0, 0, 7); ctx.fill();
@@ -576,23 +627,23 @@ TE.Renderer = class {
       if (si && si.width && k < 0.72) {
         ctx.save();
         ctx.globalAlpha = Math.max(0.25, 1 - (k - 0.35) * 1.6);
-        const sw = 40, sh = si.height * sw / si.width;
-        ctx.drawImage(si, cx - sw * 0.51, cy - sh * 0.76, sw, sh);
+        const stump = this.forestRect(si, cx, cy, 40 / 44);
+        ctx.drawImage(si, stump.x, stump.y, stump.w, stump.h);
         ctx.restore();
       }
       const growScale = 0.58 + 0.52 * Math.min(1, Math.max(0, (k - 0.15) / 0.85));
       const sway = Math.sin(now / 380 + t.x * 1.7 + t.y * 2.3) * 0.055;
-      const w = 52 * growScale, h = sapImg.height * w / sapImg.width;
+      const sap = this.forestRect(sapImg, 0, 0, growScale);
       ctx.save();
       ctx.translate(cx, cy + 2);
       ctx.rotate(sway);
-      ctx.drawImage(sapImg, -w * 0.5, -h * 0.92, w, h);
+      ctx.drawImage(sapImg, sap.x, sap.y, sap.w, sap.h);
       ctx.restore();
-      ry = cy - h * 0.92 - 8;
+      ry = cy + sap.y - 8;
     } else if (si && si.width) {
-      const w = 44, h = si.height * w / si.width;
-      ctx.drawImage(si, cx - w * 0.51, cy - h * 0.76, w, h);
-      ry = cy - h * 0.76 - 8;
+      const stump = this.forestRect(si, cx, cy, 1);
+      ctx.drawImage(si, stump.x, stump.y, stump.w, stump.h);
+      ry = stump.y - 8;
     } else {
       ctx.fillStyle = '#7a5230'; ctx.beginPath(); ctx.ellipse(cx, cy, 10, 6, 0, 0, 7); ctx.fill();
       ctx.fillStyle = '#c99a63'; ctx.beginPath(); ctx.ellipse(cx, cy - 3, 9, 5, 0, 0, 7); ctx.fill();
@@ -610,15 +661,13 @@ TE.Renderer = class {
   buildingShadow(b) {
     const img = this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite]; if (!img || !img.teKey) return null;
     if (!TE.YARD_V2 && !/_v2$/.test(img.teKey)) return null;
-    const sh = this.imgs[img.teKey + '_shadow'];
+    const sh = this.imgs[(window.ART_REGISTRATION?.[img.teKey]?.shadow || img.teKey + '_shadow')];
     return sh && sh.naturalWidth ? sh : null;
   }
   drawBuildingFoundation(b) {
     if (this.buildingShadow(b)) return;   // есть тень — двор не рисуем
     const ctx = this.ctx;
-    const T = this.toScreen(b.x, b.y), R = this.toScreen(b.x + b.w, b.y);
-    const B = this.toScreen(b.x + b.w, b.y + b.h), L = this.toScreen(b.x, b.y + b.h);
-    const cx = (L.x + R.x) / 2, cy = (T.y + B.y) / 2;
+    const { T, R, B, L, cx, cy } = this.footprint(b.x, b.y, b.w, b.h);
     ctx.save();
     // Мягкий внешний контур двора (примятая трава)
     ctx.beginPath();
@@ -648,7 +697,8 @@ TE.Renderer = class {
 
   // Подбор актуального спрайта здания с учётом его уровня (storage/carpenter/loading/nursery lvl1..3)
   getBuildingSpriteKey(b) {
-    // Нет спрайта нужного уровня (склад ур. 4, Дом управляющего) — берём ближайший нижний, а не сразу lvl1
+    if (b.type === 'workers_hut' && b.h === 2 && this.imgs.house_workers_old?.width) return 'house_workers_old';
+    // Если уровень ещё не загружен — выбираем ближайший нижний.
     for (let lvl = b.level || 1; lvl >= 1; lvl--) {
       const k = `${b.def.sprite}_lvl${lvl}`;
       if (this.imgs[k] && this.imgs[k].width) return k;
@@ -656,29 +706,20 @@ TE.Renderer = class {
     return b.def.sprite;
   }
 
-  // Отрисовка здания с плотной посадкой на дворовую площадку, уровнями lvl1..3 и живой анимацией работы
   drawBuilding(b, now = 0) {
     const ctx = this.ctx;
-    const spriteKey = this.getBuildingSpriteKey(b);
-    const img = this.imgs[spriteKey] || this.imgs[b.def.sprite];
-    const T = this.toScreen(b.x, b.y), L = this.toScreen(b.x, b.y + b.h), R = this.toScreen(b.x + b.w, b.y), B = this.toScreen(b.x + b.w, b.y + b.h);
-    const cx = (L.x + R.x) / 2;
-    // Старый спрайт хижины рабочих (?workers=old) нарисован под 2×2: на следе 2×3 ставим его по центру как 2×2
-    const old22 = b.type === 'workers_hut' && b.w !== b.h && img && img.teKey === 'house_workers';
-    const spanW = old22 ? 4 * this.TW / 2 : R.x - L.x;
-    const baseY = old22 ? this.toScreen(b.x + b.w / 2 + 1, b.y + b.h / 2 + 1).y : B.y;
-    const scaleMult = (b.w === 1 && b.h === 1) ? 1.15 : 1.18;
-    const w = spanW * scaleMult;
-    if (img && img.width) {
-      const h = img.height * w / img.width;
-      const anchorY = b.type === 'carpenter' ? 0.92 : 0.935;
-      const topY = baseY - h * anchorY;
-      const sh = this.buildingShadow(b); if (sh) ctx.drawImage(sh, cx - w / 2, topY, w, h);   // контактная тень (тот же кадр)
-      ctx.drawImage(img, cx - w / 2, topY, w, h);
+    const foot = this.footprint(b.x, b.y, b.w, b.h);
+    const { T, R, B, L, cx } = foot;
+    const rect = this.buildingSpriteRect(b, foot);
+    if (rect) {
+      const { img, x, y, w, h, fx } = rect;
+      const sh = this.buildingShadow(b);
+      if (sh) ctx.drawImage(sh, x, y, w, h);
+      ctx.drawImage(img, x, y, w, h);
 
       // Живая анимация Водяной лесопилки: брызги воды у колеса и разлетающиеся опилки
       if (b.type === 'water_mill') {
-        const wx = cx - w * 0.27, wy = B.y - h * 0.34;
+        const wx = x + w * (fx?.[0] ?? 0.23), wy = y + h * (fx?.[1] ?? 0.595);
         ctx.save();
         for (let i = 0; i < 5; i++) {
           const ph = ((now / 360 + i * 0.2) % 1);
@@ -694,12 +735,12 @@ TE.Renderer = class {
       if (b.type === 'loading' && this.imgs.logs_pile && this.imgs.logs_pile.width) {
         const lp = this.imgs.logs_pile;
         const lw = 42, lh = lp.height * lw / lp.width;
-        ctx.drawImage(lp, cx - w * 0.44, B.y - lh * 0.85, lw, lh);
+        ctx.drawImage(lp, B.x - 54, B.y - 27 - lh, lw, lh);
       }
       // Эпоха 2: белый пар над топящейся Котельной и над пилорамой/питомником, которым хватило пара
       const puff = (b.type === 'boiler' && b.burning) || ((b.type === 'steam_mill' || b.type === 'steam_nursery' || b.type === 'pulp_mill') && b.steamOk);
       if (puff) {
-        const px = cx + w * (b.type === 'boiler' ? 0.12 : 0.18), py = topY + h * 0.18;
+        const px = x + w * (fx?.[0] ?? 0.68), py = y + h * (fx?.[1] ?? 0.18);
         ctx.save();
         for (let i = 0; i < 4; i++) {
           const ph = ((now / 1400 + i * 0.25) % 1);
@@ -711,7 +752,7 @@ TE.Renderer = class {
       if ((b.type === 'water_mill' || b.type === 'stone_market' || b.type === 'steam_mill') && this.imgs.planks_pile && this.imgs.planks_pile.width) {
         const pp = this.imgs.planks_pile;
         const pw = 40, ph = pp.height * pw / pp.width;
-        ctx.drawImage(pp, cx + w * 0.24, B.y - ph * 0.82, pw, ph);
+        ctx.drawImage(pp, B.x + 14, B.y - 27 - ph, pw, ph);
       }
     } else {
       ctx.fillStyle = '#a0522d'; ctx.fillRect(cx - 50, B.y - 100, 100, 80);
@@ -741,7 +782,7 @@ TE.Renderer = class {
 
     // Индикатор прогресса производственного цикла / ожидания сырья над мастерскими
     if (b.type === 'carpenter' || b.type === 'water_mill' || b.type === 'loading' || b.type === 'nursery' || b.type === 'steam_mill' || b.type === 'pulp_mill' || b.type === 'rail_station') {
-      const indX = cx + spanW * 0.28, indY = T.y + 8;
+      const indX = cx + foot.span * 0.28, indY = T.y + 8;
       const isWorking = !!b.prodWorking;
       const prog = Math.max(0, Math.min(1, b.prodProgress || 0));
       ctx.save();
@@ -786,24 +827,15 @@ TE.Renderer = class {
 
   // Превью размещения постройки на сетке
   // Призрачный силуэт будущего здания: спрайт того же уровня, что у уже построенных такого типа, залитый болотно-зелёным.
-  // Посадка — та же, что в drawBuilding (ширина следа ×1.18, передний угол на 93.5% кадра), чтобы силуэт совпал со зданием.
   drawGhostSilhouette(g, def) {
-    const [bw, bh] = def.size;
-    const same = (this.map.buildings || []).find(x => x.type === g.type);
-    const key = this.getBuildingSpriteKey({ def, level: same ? same.level : 1 });
-    const img = this.imgs[key] || this.imgs[def.sprite];
-    if (!img || !img.naturalWidth) return;
-    const sil = this.ghostTint(key, img); if (!sil) return;
-    const L = this.toScreen(g.x, g.y + bh), R = this.toScreen(g.x + bw, g.y), B = this.toScreen(g.x + bw, g.y + bh);
-    const old22 = g.type === 'workers_hut' && bw !== bh && img.teKey === 'house_workers';
-    const spanW = old22 ? 4 * this.TW / 2 : R.x - L.x;
-    const baseY = old22 ? this.toScreen(g.x + bw / 2 + 1, g.y + bh / 2 + 1).y : B.y;
-    const w = spanW * ((bw === 1 && bh === 1) ? 1.15 : 1.18), h = img.height * w / img.width;
-    const topY = baseY - h * (g.type === 'carpenter' ? 0.92 : 0.935);
+    const [w, h] = def.size;
+    const rect = this.buildingSpriteRect({ ...g, def, w, h });
+    if (!rect) return;
+    const sil = this.ghostTint(rect.img.teKey, rect.img);
     const ctx = this.ctx;
     ctx.save();
     ctx.globalAlpha = 0.68;
-    ctx.drawImage(sil, (L.x + R.x) / 2 - w / 2, topY, w, h);
+    ctx.drawImage(sil, rect.x, rect.y, rect.w, rect.h);
     ctx.restore();
   }
   ghostTint(key, img) {
@@ -822,7 +854,7 @@ TE.Renderer = class {
   drawGhost(g) {
     const ctx = this.ctx, def = g.type === 'shovel' ? { size: [1, 1] } : TE.BUILDINGS[g.type]; if (!def) return;
     const [w, h] = def.size;
-    const T = this.toScreen(g.x, g.y), R = this.toScreen(g.x + w, g.y), B = this.toScreen(g.x + w, g.y + h), L = this.toScreen(g.x, g.y + h);
+    const { T, R, B, L } = this.footprint(g.x, g.y, w, h);
     ctx.save();
     ctx.beginPath(); ctx.moveTo(T.x, T.y); ctx.lineTo(R.x, R.y); ctx.lineTo(B.x, B.y); ctx.lineTo(L.x, L.y); ctx.closePath();
     ctx.fillStyle = g.ok ? 'rgba(80, 220, 100, 0.35)' : 'rgba(235, 70, 60, 0.42)';
@@ -857,27 +889,53 @@ TE.Renderer = class {
     ctx.fillStyle = color; ctx.fillText(text, x, y);
   }
 
-  // Прямоугольник спрайта здания на экране (мировые px) — та же посадка, что в drawBuilding
-  buildingSpriteRect(b) {
-    const spriteKey = this.getBuildingSpriteKey(b);
-    const img = this.imgs[spriteKey] || this.imgs[b.def.sprite];
+  // Один кадр для здания, тени, предпросмотра, выбора и перекрытия рабочих.
+  // ax, ay — точка B в долях кадра. Масштаб единый по обеим осям.
+  buildingSpriteRect(b, foot = this.footprint(b.x, b.y, b.w, b.h)) {
+    const img = this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite];
     if (!img || !img.width) return null;
-    const L = this.toScreen(b.x, b.y + b.h), R = this.toScreen(b.x + b.w, b.y), B = this.toScreen(b.x + b.w, b.y + b.h);
-    const cx = (L.x + R.x) / 2;
-    const old22 = b.type === 'workers_hut' && b.w !== b.h && img.teKey === 'house_workers';
-    const spanW = old22 ? 4 * this.TW / 2 : R.x - L.x;
-    const baseY = old22 ? this.toScreen(b.x + b.w / 2 + 1, b.y + b.h / 2 + 1).y : B.y;
-    const w = spanW * ((b.w === 1 && b.h === 1) ? 1.15 : 1.18), h = img.height * w / img.width;
-    const anchorY = b.type === 'carpenter' ? 0.92 : 0.935;
-    return { img, x: cx - w / 2, y: baseY - h * anchorY, w, h };
+    const a = window.ART_REGISTRATION?.[img.teKey];
+    // У классической хижины кадр рассчитан на 2×2, даже в центре участка 2×3.
+    if (b.type === 'workers_hut' && b.h === 3 && img.teKey === 'house_workers')
+      foot = this.footprint(b.x, b.y + 0.5, 2, 2);
+    const w = foot.span * (a?.scale || 1.18), h = img.height * w / img.width;
+    const x = a ? foot.B.x - a.ax * w : foot.cx - w / 2;
+    return { img, x, y: foot.B.y - (a?.ay || (b.type === 'carpenter' ? 0.92 : 0.935)) * h, w, h, fx: a?.fx };
   }
-  // Прямоугольник спрайта дерева (та же посадка, что в drawTree) и экранная Y подошвы ствола — для перекрытия рабочих (t70u)
+  forestRect(img, cx, cy, sc) {
+    const a = window.ART_REGISTRATION?.[img.teKey] || {
+      tree_oak: { width: 98, crown: 98, ax: .53, ay: .915 },
+      tree_spruce: { width: 72, crown: 72, ax: .53, ay: .91 },
+      sapling: { width: 52, ax: .5, ay: .92 }, stump: { width: 44, ax: .51, ay: .76 }
+    }[img.teKey];
+    const w = a.width * sc, h = w * img.height / img.width;
+    return { img, x: cx - w * a.ax, y: cy - h * a.ay, w, h, baseY: cy, crown: (a.crown || a.width) * sc };
+  }
   treeSpriteRect(t) {
     const oak = t.obj === TE.OBJ.RARE_TREE || TE.hash2(t.x, t.y, 777) < 0.3, img = this.imgs[oak ? 'tree_oak' : 'tree_spruce'];
     if (!img || !img.width) return null;
-    const p = this.toScreen(t.x, t.y), cx = p.x + (t.ox || 0), cy = p.y + this.TH / 2 + (t.oy || 0);
-    const sc = 0.84 + (t.variant % 7) / 22, w = (oak ? 98 : 72) * sc, ih = img.height * w / img.width;
-    return { img, x: cx - w * 0.53, y: cy - ih * (oak ? 0.915 : 0.91), w, h: ih, baseY: cy };
+    const p = this.toScreen(t.x, t.y);
+    return this.forestRect(img, p.x + (t.ox || 0), p.y + this.TH / 2 + (t.oy || 0), 0.84 + (t.variant % 7) / 22);
+  }
+  spriteHit(rect, p) {
+    if (!rect) return false;
+    const u = (p.x - rect.x) / rect.w, v = (p.y - rect.y) / rect.h;
+    if (!(u >= 0 && v >= 0 && u < 1 && v < 1)) return false;
+    if (this._noPixelRead) return false;
+    if (!this._pick) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      this._pick = c.getContext('2d', { willReadFrequently: true });
+    }
+    const ctx = this._pick, img = rect.img;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.drawImage(img, Math.floor(u * img.width), Math.floor(v * img.height), 1, 1, 0, 0, 1, 1);
+    try { return ctx.getImageData(0, 0, 1, 1).data[3] > 20; }
+    catch (e) {
+      if (e.name !== 'SecurityError') throw e;
+      this._noPixelRead = true; // file:// — выбор по самой клетке
+      return false;
+    }
   }
   // t68u (рабочие «заходят» за здания): рабочий стоит ЗА зданием, если его ступни в квадранте за передними гранями следа
   // (x < правой грани и y < левой передней грани) — для любых следов N×M, вдоль задних сторон и вплотную к ним.

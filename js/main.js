@@ -936,21 +936,20 @@
   }
 
   // Автоматическое обновление визуальных уровней зданий (lvl1..3) по мере развития гильдии
-  function syncBuildingLevels() {
-    for (const b of map.buildings) {
-      if (b.type === 'storage') {
-        const lv = storageLvl();   // в Эпохе 2 склад ур. 2 рисуется спрайтом lvl3, как и до Фазы 0
-        b.level = lv >= 3 ? lv : (lv === 2 ? (state.era >= 2 ? 3 : 2) : 1);
-      } else if (b.type === 'forester_hut') {
-        b.level = state.hqUpgraded ? 2 : 1;
-      } else if (b.type === 'loading') {
-        b.level = state.era >= 2 ? 3 : (hasTech('wholesale_wagons') ? 2 : 1);
-      } else if (b.type === 'carpenter') {
-        b.level = hasTech('water_wheel') ? 3 : (hasTech('forestry') ? 2 : 1);
-      } else if (b.type === 'nursery') {
-        b.level = state.saplingsPlanted >= 10 ? 3 : (state.saplingsPlanted >= 5 ? 2 : 1);
-      }
+  // Одинаковый уровень рисунка на этапе выбора места и после постройки.
+  function visualLevel(type, current = 1) {
+    if (type === 'storage') {
+      const lv = storageLvl();
+      return lv >= 3 ? lv : (lv === 2 ? (state.era >= 2 ? 3 : 2) : 1);
     }
+    if (type === 'forester_hut') return state.hqUpgraded ? 2 : 1;
+    if (type === 'loading') return state.era >= 2 ? 3 : (hasTech('wholesale_wagons') ? 2 : 1);
+    if (type === 'carpenter') return hasTech('water_wheel') ? 3 : (hasTech('forestry') ? 2 : 1);
+    if (type === 'nursery') return state.saplingsPlanted >= 10 ? 3 : (state.saplingsPlanted >= 5 ? 2 : 1);
+    return current;
+  }
+  function syncBuildingLevels() {
+    for (const b of map.buildings) b.level = visualLevel(b.type, b.level);
   }
 
   function findNearestOpenTree(wx, wy, takenSet) {
@@ -1480,9 +1479,7 @@
   function buildAnchor(sx, sy) {
     const def = state.buildMode && TE.BUILDINGS[state.buildMode];
     if (!def || def.isRoad || state.buildMode === 'shovel') return r.toTile(sx, sy);
-    const z = r.cam.zoom, wx = (sx - canvas.width / 2) / z + r.cam.x, wy = (sy - canvas.height / 2) / z + r.cam.y;
-    const a = wx / (r.TW / 2), b = wy / (r.TH / 2), fx = (a + b) / 2, fy = (b - a) / 2;
-    return { x: Math.round(fx - def.size[0] / 2), y: Math.round(fy - def.size[1] / 2) };
+    return r.toTile(sx, sy, ...def.size);
   }
   canvas.addEventListener('pointermove', e => {
     const tp = state.buildMode ? buildAnchor(e.clientX, e.clientY) : r.toTile(e.clientX, e.clientY);
@@ -1509,12 +1506,17 @@
       if ((state.buildMode === 'road' || state.buildMode === 'stone_road') && !guideActive() && !exitActive()) {
         r.roadPreview = TE.Logistics.planClickPath(map, tp.x, tp.y, canLayGuide) || null;
       } else r.roadPreview = null;
-      const spotBlock = tutorialPlaceBlock(state.buildMode, tp.x, tp.y);
-      if (spotBlock) { ok = false; reason = spotBlock; }
-      r.ghost = { type: state.buildMode, x: tp.x, y: tp.y, ok, reason, nearRapids: check.nearRapids, nearStone: check.nearStone };
+      const type = state.buildMode, def = TE.BUILDINGS[type];
+      const block = def.isRoad ? tutorialPlaceBlock(type, tp.x, tp.y) : siteBlock(type, tp.x, tp.y)?.[1];
+      if (block) { ok = false; reason = block; }
+      if (ok && !def.isRoad) {
+        const pre = preIncomePlaceBlock(type, tp.x, tp.y, getBuildingCost(type));
+        if (pre) { ok = false; reason = pre; }
+      }
+      r.ghost = { type, level: visualLevel(type), x: tp.x, y: tp.y, ok, reason, nearRapids: check.nearRapids, nearStone: check.nearStone };
     } else {
       r.ghost = null;
-      const hover = pickBuildingAt(tp);
+      const hover = pickObject(tp, e.clientX, e.clientY)?.building;
       if (hover && hover.problemText && fog.get(hover.x, hover.y) === 2 && !tipKey) {
         tipEl.innerHTML = `<b>${hover.def.name}</b><p class="tip-desc">${hover.problemText}</p>`;
         tipEl.classList.add('is-on');
@@ -1536,47 +1538,21 @@
   // Двойной клик по зданию — открыть его окно
   canvas.addEventListener('dblclick', e => {
     if (state.buildMode || !TE.Windows) return;
-    const b = pickBuildingAt(r.toTile(e.clientX, e.clientY));
+    const b = pickObject(r.toTile(e.clientX, e.clientY), e.clientX, e.clientY)?.building;
     if (b && fog.get(b.x, b.y) === 2 && TE.Windows.hasFor(b)) TE.Windows.openFor(b);
   });
 
-  // Пикинг дерева по спрайту: клик по кроне часто попадает в соседний тайл севернее ствола
-  function pickTreeAtScreen(sx, sy) {
-    const O = TE.OBJ, z = r.cam.zoom;
-    const base = r.toTile(sx, sy);
-    let best = null, bestD = 1e9;
-    // Обходим тайлы вокруг клика (крона выше ствола → чаще тайлы «южнее»/глубже по изометрии)
-    for (let dy = -1; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) {
-      const t = map.at(base.x + dx, base.y + dy);
-      if (!t || (t.obj !== O.TREE && t.obj !== O.RARE_TREE)) continue;
-      if (fog.get(t.x, t.y) !== 2) continue;
-      const p = r.toScreen(t.x, t.y);
-      const cx = p.x + (t.ox || 0);
-      const cy = p.y + r.TH / 2 + (t.oy || 0);
-      // Экранный bbox спрайта дерева (ель/дуб ~60–110 px шир., высота ~1.4× ширины)
-      const oak = t.obj === O.RARE_TREE || TE.hash2(t.x, t.y, 777) < 0.3;
-      const sc = 0.84 + (t.variant % 7) / 22;
-      const tw = (oak ? 98 : 72) * sc;
-      const th = tw * 1.45;
-      const left = cx - tw * 0.53, right = left + tw;
-      const top = cy - th * 0.91, bottom = cy + 8;
-      const wx = (sx - canvas.width / 2) / z + r.cam.x;
-      const wy = (sy - canvas.height / 2) / z + r.cam.y;
-      if (wx < left || wx > right || wy < top || wy > bottom) continue;
-      // Ближе к стволу / центру кроны — приоритетнее
-      const d = Math.hypot(wx - cx, wy - (top + th * 0.45));
-      if (d < bestD) { bestD = d; best = t; }
+  // От ближнего силуэта к дальнему. Прозрачные поля не перекрывают выбор соседнего объекта.
+  function pickObject(tile, sx, sy) {
+    if (sx != null && r.drawOrder) {
+      const p = r.screenToWorld(sx, sy), O = TE.OBJ;
+      for (let i = r.drawOrder.length - 1; i >= 0; i--) {
+        const t = r.drawOrder[i];
+        if (t.obj === O.BUILDING && r.spriteHit(r.buildingSpriteRect(t.building), p)) return t;
+        if ((t.obj === O.TREE || t.obj === O.RARE_TREE) && r.spriteHit(r.treeSpriteRect(t), p)) return t;
+      }
     }
-    return best;
-  }
-
-  // Здание под курсором: клетка под курсором или клетки «перед» ней (клик по крыше попадает на клетки севернее основания)
-  function pickBuildingAt(p) {
-    for (let k = 0; k <= 3; k++) {
-      const t = map.at(p.x + k, p.y + k);
-      if (t && t.obj === TE.OBJ.BUILDING && t.building) return t.building;
-    }
-    return null;
+    return map.at(tile.x, tile.y);
   }
 
   // Клик по рабочему: стоит без дела → отправить отдыхать; иначе — подсказка о том, что он делает
@@ -1614,13 +1590,8 @@
     }
     if (screenX != null) { const cw = pickWorkerAt(screenX, screenY); if (cw) { onWorkerClick(cw); return; } }
     const O = TE.OBJ;
-    // Сначала пробуем попасть по визуальному спрайту дерева (крона), иначе — по тайлу под курсором
-    let t = (screenX != null) ? pickTreeAtScreen(screenX, screenY) : null;
-    if (!t) {
-      const b = pickBuildingAt(p);
-      if (b && fog.get(b.x, b.y) === 2) { selectBuilding(b); return; }
-    }
-    if (!t) t = map.at(p.x, p.y);
+    const t = pickObject(p, screenX, screenY);
+    if (t && t.obj === O.BUILDING && fog.get(t.building.x, t.building.y) === 2) { selectBuilding(t.building); return; }
     if (!t) { selectBuilding(null); return; }
     if (fog.get(t.x, t.y) !== 2) { selectBuilding(null); return; }
     if (t.obj === O.TREE || t.obj === O.RARE_TREE) {
@@ -1941,6 +1912,19 @@
     if (bad) { pointAtFoot(bad.x, bad.y, bad.w, bad.h, 'Снеси: закрыло место'); return; }
     const el = $('tutorArrow'); if (el) el.hidden = true;
   }
+  function siteBlock(type, x, y) {
+    const spot = tutorialPlaceBlock(type, x, y);
+    if (spot) return ['Сюда нельзя', spot];
+    const [w, h] = TE.BUILDINGS[type].size;
+    if (exitActive()) {
+      ensureExitRoad();
+      if (plannedRoadUnder(state.exitRoad, x, y, w, h))
+        return ['Эта клетка — тракт', 'Поставь пункт рядом с подсветкой, не на ней.'];
+    }
+    if (guideActive() && plannedRoadUnder(state.guideRoad, x, y, w, h))
+      return ['Здесь пройдёт учебная дорога', 'Поставь здание рядом с подсветкой, не на ней.'];
+    return null;
+  }
   function tryBuildAt(type, x, y) {
     const def = TE.BUILDINGS[type];
     if (!def) return;
@@ -1959,22 +1943,8 @@
       return;
     }
     if (def.isRoad) { layOptimalRoad(type, x, y); return; }
-    const spotBlock = tutorialPlaceBlock(type, x, y);
-    if (spotBlock) { showToast('Сюда нельзя', 'error', spotBlock); return; }
-    if (exitActive()) {
-      ensureExitRoad();
-      const sw = def.size[0], sh = def.size[1];
-      for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) {
-        if ((state.exitRoad || []).some(t => t.x === x + i && t.y === y + j)) {
-          showToast('Эта клетка — тракт', 'error', 'Поставь пункт рядом с подсветкой, не на ней.');
-          return;
-        }
-      }
-    }
-    if (guideActive() && plannedRoadUnder(state.guideRoad, x, y, def.size[0], def.size[1])) {
-      showToast('Здесь пройдёт учебная дорога', 'error', 'Поставь здание рядом с подсветкой, не на ней.');
-      return;
-    }
+    const blocked = siteBlock(type, x, y);
+    if (blocked) { showToast(blocked[0], 'error', blocked[1]); return; }
     const cost = getBuildingCost(type);
     const blockMsg = isCoinSpendBlockedByTutorial(cost, 'build', type);
     if (blockMsg) { showToast('Отложи монеты на Погрузочный пункт', 'error', 'Оставь 35 {i:coins} на постройку Погрузочного пункта, чтобы не остаться без дохода.'); return; }
@@ -3013,9 +2983,8 @@
   function drawSelection() {
     if (!selected) return;
     const ctx = canvas.getContext('2d'), z = r.cam.zoom, W = canvas.width, H = canvas.height;
-    const S = (x, y) => { const p = r.toScreen(x, y); return [(p.x - r.cam.x) * z + W / 2, (p.y - r.cam.y) * z + H / 2]; };
-    const { x, y, w, h } = selected;
-    const pts = [S(x, y), S(x + w, y), S(x + w, y + h), S(x, y + h)];
+    const { x, y, w, h } = selected, { T, R, B, L } = r.footprint(x, y, w, h);
+    const pts = [T, R, B, L].map(p => [(p.x - r.cam.x) * z + W / 2, (p.y - r.cam.y) * z + H / 2]);
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath();
     ctx.fillStyle = 'rgba(255, 213, 106, 0.18)'; ctx.fill();
@@ -4112,11 +4081,8 @@
     return true;
   }
   function footCenter(x, y, w = 1, h = 1) {
-    const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([tx, ty]) => {
-      const p = r.toScreen(tx, ty), z = r.cam.zoom;
-      return [(p.x - r.cam.x) * z + canvas.width / 2, (p.y - r.cam.y) * z + canvas.height / 2];
-    });
-    return { x: pts.reduce((s, p) => s + p[0], 0) / 4, y: pts.reduce((s, p) => s + p[1], 0) / 4 };
+    const { cx, cy } = r.footprint(x, y, w, h), z = r.cam.zoom;
+    return { x: (cx - r.cam.x) * z + canvas.width / 2, y: (cy - r.cam.y) * z + canvas.height / 2 };
   }
   function pointAtFoot(x, y, w, h, text) {
     const c = footCenter(x, y, w, h);
@@ -4125,7 +4091,7 @@
   }
   // Передний угол следа (низ ромба на экране): подпись не садится на уже стоящий дом позади площадки.
   function pointAtFront(x, y, w, h, text) {
-    const p = r.toScreen(x + w, y + h), z = r.cam.zoom;
+    const { B: p } = r.footprint(x, y, w, h), z = r.cam.zoom;
     const sx = (p.x - r.cam.x) * z + canvas.width / 2, sy = (p.y - r.cam.y) * z + canvas.height / 2;
     aimArrow(sx, sy, text, true, { left: sx - 36, top: sy - 22, right: sx + 36, bottom: sy + 14 });
   }
