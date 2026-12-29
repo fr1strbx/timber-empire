@@ -161,7 +161,7 @@ TE.ERAS = {
   },
   // Эпоха 2 по «Timber Empire - Эпоха 2_ План разработки.pdf». phase — фаза плана, в которой механика оживает.
   // ironCost — железо в цене; включается в Фазе 3 (до неё здания строятся без железа, сноска на стр. 2).
-  // sprite — временный спрайт Эпохи 1: своих ассетов у зданий Эпохи 2 пока нет (список — ERA2_PROGRESS.md).
+  // У каждого производства свой рисунок. Доступность по фазам не меняется.
   2: {
     name: 'Эпоха 2: Паровой век и индустриализация (XIX в.)',
     upgrades: {
@@ -172,21 +172,21 @@ TE.ERAS = {
     },
     buildings: {
       tenement: {
-        name: 'Доходный дом', category: 'steam', size: [2, 2], cost: { coins: 150, planks: 50, stone: 10 }, sprite: 'house_workers_old', reveal: 4, workersBonus: 6, maxCount: 4, phase: 1,
+        name: 'Доходный дом', category: 'steam', size: [2, 2], cost: { coins: 150, planks: 50, stone: 10 }, sprite: 'tenement', reveal: 4, workersBonus: 6, maxCount: 4, phase: 1,
         desc: 'Плотная жилая застройка: +6 рабочих. Нужна дорога до Дома управляющего или Склада.'
       },
       boiler: {
-        name: 'Угольная котельная', category: 'steam', size: [2, 2], cost: { coins: 300, planks: 80, stone: 15 }, ironCost: 10, sprite: 'stone_market', reveal: 4, reqTech: 'steam_cylinder', staffSlot: 1, maxCount: 3, steamRadius: 10, phase: 1,
+        name: 'Угольная котельная', category: 'steam', size: [2, 2], cost: { coins: 300, planks: 80, stone: 15 }, ironCost: 10, sprite: 'boiler', reveal: 4, reqTech: 'steam_cylinder', staffSlot: 1, maxCount: 3, steamRadius: 10, phase: 1,
         desc: 'Кочегар топит щепой (пар на 2 цеха) или углём (на 4 цеха). Теплосеть — радиус 10 клеток.'
       },
       steam_mill: {
-        name: 'Паровая пилорама', category: 'steam', size: [3, 3], cost: { coins: 500, planks: 150, beams: 20 }, ironCost: 15, sprite: 'water_mill', reveal: 5, reqTech: 'steam_cylinder', staffSlot: 2, maxCount: 2, phase: 1,
+        name: 'Паровая пилорама', category: 'steam', size: [3, 3], cost: { coins: 500, planks: 150, beams: 20 }, ironCost: 15, sprite: 'steam_mill', reveal: 5, reqTech: 'steam_cylinder', staffSlot: 2, maxCount: 2, phase: 1,
         recipe: { in: { logs: 3 }, out: { planks: 5, chips: 2 } },
         recipeSleepers: { in: { logs: 3 }, out: { sleepers: 3, chips: 2 } },   // режим «Шпалы» после «Шпалопропитки»
         desc: 'Пильщик и оператор: 3 бревна → 5 досок + 2 щепы. Первая пилорама выводит все Водяные лесопилки. Без пара — 20%.'
       },
       steam_nursery: {
-        name: 'Паровой питомник', category: 'steam', size: [2, 2], cost: { coins: 400, planks: 100, beams: 15 }, ironCost: 5, sprite: 'nursery', reveal: 5, staffSlot: 1, maxCount: 2, phase: 1, regrowSec: 2,
+        name: 'Паровой питомник', category: 'steam', size: [2, 2], cost: { coins: 400, planks: 100, beams: 15 }, ironCost: 5, sprite: 'steam_nursery', reveal: 5, staffSlot: 1, maxCount: 2, phase: 1, regrowSec: 2,
         desc: 'Отапливаемая теплица в радиусе Котельной: пни отрастают за 2 с вместо 6 с. Без пара не греет.'
       },
       rail: {
@@ -194,20 +194,20 @@ TE.ERAS = {
         desc: 'Рельсы поверх травы, грунтовки или мостовой: вагонетки +50%, пешие рабочие +30%.'
       },
       pulp_mill: {
-        name: 'Целлюлозная фабрика', category: 'steam', size: [3, 3], cost: { coins: 800, planks: 200, stone: 30 }, ironCost: 20, sprite: 'carpenter', reveal: 5, reqTech: 'pulp_cooking', staffSlot: 2, maxCount: 2, phase: 2,
+        name: 'Целлюлозная фабрика', category: 'steam', size: [3, 3], cost: { coins: 800, planks: 200, stone: 30 }, ironCost: 20, sprite: 'pulp_mill', reveal: 5, reqTech: 'pulp_cooking', staffSlot: 2, maxCount: 2, phase: 2,
         recipe: { in: { chips: 2, logs: 1 }, out: { paper: 2 } },
         desc: 'Два оператора: 2 щепы + 1 бревно → 2 рулона бумаги. Нужны пар и рельсы до Склада.'
       },
       rail_station: {
-        name: 'Ж/д станция', category: 'steam', size: [2, 4], cost: { coins: 1000, planks: 300, stone: 40 }, ironCost: 40, sprite: 'loading', reveal: 6, reqTech: 'narrow_gauge', staffSlot: 1, maxCount: 1, phase: 2,
+        name: 'Ж/д станция', category: 'steam', size: [2, 4], cost: { coins: 1000, planks: 300, stone: 40 }, ironCost: 40, sprite: 'rail_station', reveal: 6, reqTech: 'narrow_gauge', staffSlot: 1, maxCount: 1, phase: 2,
         desc: 'Машинист отправляет эшелоны досок, шпал и бумаги и привозит уголь и железо оптом.'
       },
       repair_depot: {
-        name: 'Ремонтное депо', category: 'steam', size: [2, 2], cost: { coins: 350, planks: 90, beams: 20 }, ironCost: 15, sprite: 'carpenter', reveal: 4, reqTech: 'steam_cylinder', staffSlot: 1, maxCount: 2, phase: 4,
+        name: 'Ремонтное депо', category: 'steam', size: [2, 2], cost: { coins: 350, planks: 90, beams: 20 }, ironCost: 15, sprite: 'repair_depot', reveal: 4, reqTech: 'steam_cylinder', staffSlot: 1, maxCount: 2, phase: 4,
         desc: 'Слесарь сам чинит цеха в рельсовой сети при прочности ниже 50% со скидкой 25%.'
       },
       water_tower: {
-        name: 'Водонапорная башня', category: 'steam', size: [2, 2], cost: { coins: 250, planks: 60, stone: 25 }, ironCost: 15, sprite: 'storage', reveal: 6, reqTech: 'sanitary_cut', maxCount: 2, phase: 4,
+        name: 'Водонапорная башня', category: 'steam', size: [2, 2], cost: { coins: 250, planks: 60, stone: 25 }, ironCost: 15, sprite: 'water_tower', reveal: 6, reqTech: 'sanitary_cut', maxCount: 2, phase: 4,
         desc: 'В радиусе 10 клеток гасит пожары цехов и даёт Котельным +1 слот пара.'
       },
     },

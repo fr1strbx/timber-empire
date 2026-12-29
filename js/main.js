@@ -55,7 +55,7 @@
   const ROAD_ICON = { road: 'road', stone_road: 'paving', rail: 'sleepers' };
   function artHTML(type) {
     const def = TE.BUILDINGS[type];
-    const src = def && def.sprite ? thumb(def.sprite) : '';
+    const src = def && def.sprite ? thumb(r.getBuildingSpriteKey({ type, def, level: visualLevel(type) })) : '';
     return src ? `<img src="${src}" alt="">` : U.I(ROAD_ICON[type] || 'house');
   }
 
@@ -1552,7 +1552,7 @@
         if ((t.obj === O.TREE || t.obj === O.RARE_TREE) && r.spriteHit(r.treeSpriteRect(t), p)) return t;
       }
     }
-    return map.at(tile.x, tile.y);
+    return tile ? map.at(tile.x, tile.y) : null;
   }
 
   // Клик по рабочему: стоит без дела → отправить отдыхать; иначе — подсказка о том, что он делает
@@ -1563,13 +1563,16 @@
     if (w.state === 'walk') return w.carryAmount ? 'несёт бревно на склад' : (w.movePhase === 'home' || w.commute === 'toHome' ? 'идёт в хижину' : 'идёт работать');
     return w.role === 'forester' ? 'лесничий ждёт' : 'стоит';
   }
-  function pickWorkerAt(sx, sy) {
-    const z = r.cam.zoom;
-    const wx = (sx - canvas.width / 2) / z + r.cam.x, wy = (sy - canvas.height / 2) / z + r.cam.y;
+  function pickWorkerAt(sx, sy, sprite) {
+    // Согласовано с drawWorkersOccluded. Рабочий за непрозрачным фасадом не перехватывает клик.
+    if (sprite?.obj === TE.OBJ.BUILDING) return null;
+    const tree = sprite && r.treeSpriteRect(sprite);
+    const { x: wx, y: wy } = r.screenToWorld(sx, sy);
     let best = null, bestD = 1e9;
     for (const w of r.workers) {
       if (w.inHut || w.insideUid) continue;
       const p = r.toScreen(w.x, w.y);
+      if (tree && tree.baseY > p.y + 0.5) continue;
       if (Math.abs(wx - p.x) > 22 || wy < p.y - 66 || wy > p.y + 10) continue;
       const d = Math.hypot(wx - p.x, wy - (p.y - 30));
       if (d < bestD) { bestD = d; best = w; }
@@ -1588,9 +1591,9 @@
       tryBuildAt(state.buildMode, p.x, p.y);
       return;
     }
-    if (screenX != null) { const cw = pickWorkerAt(screenX, screenY); if (cw) { onWorkerClick(cw); return; } }
-    const O = TE.OBJ;
-    const t = pickObject(p, screenX, screenY);
+    const sprite = pickObject(null, screenX, screenY);
+    if (screenX != null) { const cw = pickWorkerAt(screenX, screenY, sprite); if (cw) { onWorkerClick(cw); return; } }
+    const O = TE.OBJ, t = sprite || map.at(p.x, p.y);
     if (t && t.obj === O.BUILDING && fog.get(t.building.x, t.building.y) === 2) { selectBuilding(t.building); return; }
     if (!t) { selectBuilding(null); return; }
     if (fog.get(t.x, t.y) !== 2) { selectBuilding(null); return; }

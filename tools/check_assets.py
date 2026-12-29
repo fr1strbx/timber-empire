@@ -1,4 +1,4 @@
-"""Verify the PNG registry with Python 3. Optionally prove equivalence to main."""
+"""Verify the PNG registry, artwork manifest and (optionally) original extraction."""
 import argparse
 import base64
 from collections import Counter
@@ -11,11 +11,12 @@ import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+UNPACK = 'c6c4ceb9cf9b3eefe0ba71e09659670bdc41e1e0'
 BASE = '90b2be738a7d3ae6601c97c898410867ca5e2990'
 
 
-def original(path):
-    return subprocess.check_output(['git', 'show', BASE + ':' + path], cwd=ROOT)
+def original(path, rev=BASE):
+    return subprocess.check_output(['git', 'show', rev + ':' + path], cwd=ROOT)
 
 
 def require(ok, reason):
@@ -28,6 +29,31 @@ def unique(pairs):
     return dict(pairs)
 
 
+def check_registration(key, info):
+    """Validate the measured source contacts against all four planes in world pixels."""
+    sw, sh = info['master']['size']
+    rw, rh = info['runtime']['size']
+    left, top, width, height = info['sourceRectInRuntime']
+    require(0 <= left <= rw - width and 0 <= top <= rh - height and
+            width <= sw and height <= sh and abs(height - width * sh / sw) <= 0.51, key)
+    anchor = info['registration']
+    if info['type'] == 'forest':
+        require(0 < anchor['ax'] < 1 and 0 < anchor['ay'] < 1 and anchor['width'] > 0, key)
+        return
+    w, h = info['artFootprint']
+    require([w, h] == anchor['plan'] and len(info.get('groundContacts', [])) >= 3, key)
+    scale = 64 * (w + h) * anchor['scale'] / rw
+    for u, v in info['groundContacts']:
+        require(0 <= u < sw and 0 <= v < sh, key)
+        x = (left + u * width / sw - rw * anchor['ax']) * scale
+        y = (top + v * height / sh - rh * anchor['ay']) * scale
+        require(-64 * w <= y + x / 2 <= 0 and -64 * h <= y - x / 2 <= 0,
+                f'{key} contact ({u}, {v}) outside lot')
+    for label in ('pile', 'fx'):
+        if label in anchor:
+            require(all(0 <= pos <= 1 for pos in anchor[label]), key + ' ' + label)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', action='store_true', help='requires original Git history')
@@ -37,20 +63,60 @@ def main():
     registry = (ROOT / 'assets_data.js').read_text(encoding='utf8')
     urls = json.loads(registry.split('window.ASSET_DATA = ')[1].split(';')[0],
                       object_pairs_hook=unique)
+    manifest = json.loads((ROOT / 'art/manifest.json').read_text(encoding='utf8'), object_pairs_hook=unique)
+    art = manifest['artwork']
+    require(manifest['base'] == UNPACK, 'art baseline')
+    regs = json.loads(registry.split('window.ART_REGISTRATION = ')[1].split(';')[0], object_pairs_hook=unique)
+    require(regs == {k: v['registration'] for k, v in art.items()}, 'registration mismatch')
+    # Only the listed buildings, their shadows and the four forest sprites may change.
+    allowed = {}
+    masters = set()
+    for key, info in art.items():
+        png = info['runtime']
+        path = png['path']
+        require(path in ('assets/buildings/' + key + '.png', 'assets/terrain/forest/' + key + '.png'), path)
+        allowed[key] = png
+        if 'aliasOf' in info:
+            require(art[info['aliasOf']]['runtime']['sha256'] == png['sha256'], key)
+            continue
+        master = info['master']
+        name = master['path']
+        require(name == 'art/masters/' + key + '.png', name)
+        data = (ROOT / name).read_bytes()
+        require(data[24:26] == bytes([8, 6]) and list(struct.unpack('>II', data[16:24])) == master['size']
+                and len(data) == master['bytes'] and sha256(data).hexdigest() == master['sha256'], name)
+        masters.add(name)
+        check_registration(key, info)
+        if 'shadow' in info:
+            require(info['shadow']['path'] == 'assets/buildings/shadows/' + key + '_shadow.png', key)
+            allowed[key + '_shadow'] = info['shadow']
+    require(masters == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'art/masters').rglob('*.png')},
+            'master coverage')
     if args.baseline:
         source = original('assets_data.js').decode()
         records = re.findall(r'"(\w+)"\s*:\s*"(data:image/[^"]+)"', source)
-        require(len(records) == source.count('data:image') == len(rows), 'source count')
+        unpack = list(csv.DictReader(original('assets/inventory.tsv', UNPACK).decode().splitlines(), delimiter='\t'))
+        require(len(records) == source.count('data:image') == len(unpack) == 201, 'source count')
+        # Verify all original data URIs against the untouched migration inventory, including duplicates.
+        for (key, uri), ref, now in zip(records, unpack, rows):
+            decoded = base64.b64decode(uri.split(',')[1], validate=True)
+            require(uri.startswith('data:image/png;base64,') and sha256(decoded).hexdigest() == ref['sha256']
+                    and key == ref['key'] == now['key'] and ref['path'] == now['path'], key)
+            if key not in allowed or ref['consumer'] == 'superseded':
+                require(ref == now, 'unrelated change ' + ref['path'])
+        for row in rows[len(unpack):]:
+            require(row['key'] in allowed, 'unexpected new asset ' + row['key'])
         require(source.split('window.GRASS_ANCHORS=')[1].split(';')[0] ==
                 registry.split('window.GRASS_ANCHORS=')[1].split(';')[0], 'anchors')
-        for name in ('js/icons_data.js', 'css/fonts.css', 'js/cloud.js', 'js/render.js'):
+        for name in ('js/icons_data.js', 'css/fonts.css', 'js/cloud.js', 'js/mapgen.js', 'js/logistics.js', 'js/fog.js',
+                     'js/rng.js', 'js/ui.js', 'js/windows/defs.js'):
             require(original(name) == (ROOT / name).read_bytes(), name)
 
     expected = {}
     seen = Counter()
     paths = set()
     total = 0
-    for i, row in enumerate(rows):
+    for row in rows:
         key, path = row['key'], row['path']
         seen[key] += 1
         require(seen[key] == int(row['occurrence']), key)
@@ -62,30 +128,31 @@ def main():
         require(digest == row['sha256'] and len(data) == int(row['bytes']), path)
         require(data.startswith(b'\x89PNG\r\n\x1a\n') and
                 struct.unpack('>II', data[16:24]) == (int(row['width']), int(row['height'])), path)
-        if args.baseline:
-            uri = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
-            require(records[i] == (key, uri), path)
+        if key in allowed and row['consumer'] != 'superseded':
+            info = allowed[key]
+            require(info['sha256'] == digest and info['path'] == path and info['bytes'] == len(data)
+                    and info['size'] == [int(row['width']), int(row['height'])]
+                    and info['alpha'] == [int(row['alpha_min']), int(row['alpha_max'])], key)
         if row['consumer'] != 'superseded':
             require(key not in expected, key)
             expected[key] = path + '?v=' + digest[:12]
         total += len(data)
     require(urls == expected and list(urls) == list(seen), 'key order or URL')
-    require(len(rows) == 201 and len(urls) == 195, 'migration counts')
+    require(set(allowed) <= set(urls), 'unregistered art')
+    require(len(rows) == 223 and len(urls) == 217 and len(masters) == 33, 'art counts')
     if args.baseline:
-        require(list(urls) == list(dict(records)), 'baseline key order')
-        for key, uri in dict(records).items():
-            require((ROOT / urls[key].split('?')[0]).read_bytes() ==
-                    base64.b64decode(uri.split(',')[1], validate=True), key)
+        require(list(urls)[:195] == list(dict(records)), 'original key order')
     thumbs = json.loads((ROOT / 'assets/ui/thumbs.json').read_text(), object_pairs_hook=unique)
     require(set(thumbs) == {p.name for p in (ROOT / 'assets/buildings').glob('*.png')},
             'building thumbnail coverage')
     for name, digest in thumbs.items():
         path = 'assets/ui/thumbs/' + name
         require(sha256((ROOT / path).read_bytes()).hexdigest() == digest, path)
+        require(art[Path(name).stem]['thumbnail'] == path, 'thumbnail manifest ' + name)
         paths.add(path)
     require(paths == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'assets').rglob('*.png')},
             'unexpected or missing PNG')
-    print(f'OK: {len(rows)} source PNGs ({total} bytes), {len(urls)} keys, {len(thumbs)} local thumbnails')
+    print(f'OK: {len(rows)} registry PNGs ({total} bytes), {len(urls)} keys, {len(masters)} masters, {len(thumbs)} local thumbnails')
 
 
 if __name__ == '__main__':

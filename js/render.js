@@ -227,7 +227,13 @@ TE.Renderer = class {
         if (fog.get(x, t.y) === 2) objects.push(t);
       }
     }
-    this.drawOrder = this.depthOrder(objects);
+    // Пока видимые клетки и занимающие их здания не меняются, порядок можно использовать повторно.
+    if (!this._visible || objects.length !== this._visible.length ||
+        objects.some((t, i) => t !== this._visible[i] || t.building !== this._occupants[i])) {
+      this._visible = objects;
+      this._occupants = objects.map(t => t.building);
+      this.drawOrder = this.depthOrder(objects);
+    }
     for (const t of this.drawOrder) {
       const p = this.toScreen(t.x, t.y);
       const cx = p.x + (t.ox || 0), cy = p.y + TH / 2 + (t.oy || 0);
@@ -594,14 +600,14 @@ TE.Renderer = class {
       // 2) Прикорневая мшисто-земляная подушка под срезом корней
       ctx.fillStyle = '#365824';
       ctx.beginPath(); ctx.ellipse(cx, cy + 1, w * 0.15, w * 0.065, 0, 0, 7); ctx.fill();
-      ctx.drawImage(rect.img, rect.x, rect.y, rect.w, rect.h);
-      // 4) Несколько пучков травы поверх основания корней, чтобы ствол «врос» в землю
+      // Траву кладём за стволом, чтобы не перерезать светлые корни.
       ctx.fillStyle = '#4e8c2f';
       for (let i = -2; i <= 2; i++) {
         ctx.beginPath();
         ctx.ellipse(cx + i * 4.5, cy + 2 + (i % 2), 3.5, 2, 0, 0, 7);
         ctx.fill();
       }
+      ctx.drawImage(rect.img, rect.x, rect.y, rect.w, rect.h);
       if (rare) this.label(cx, rect.y - 6, 'Ценная порода', 16, '#fff', 'gem');
       return;
     }
@@ -655,13 +661,12 @@ TE.Renderer = class {
   }
 
   // Дворовая площадка под зданием (перекрывает пучки травы и убирает эффект левитации фундамента и утвари)
-  // Здания v2 (хижины из ChatGPT) стоят прямо на траве: без земляного двора, с контактной тенью *_shadow (рисуется в drawBuilding)
-  // Контактная тень здания: <ключ спрайта>_shadow (assets/shadows, assets/buildings_v2), тот же кадр, что у спрайта.
+  // Контактная тень из assets/buildings/shadows в том же прямоугольнике, что и рисунок.
   // ?yard=old — у старых спрайтов снова земляной двор без тени; v2-хижины всегда с тенью.
   buildingShadow(b) {
     const img = this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite]; if (!img || !img.teKey) return null;
     if (!TE.YARD_V2 && !/_v2$/.test(img.teKey)) return null;
-    const sh = this.imgs[(window.ART_REGISTRATION?.[img.teKey]?.shadow || img.teKey + '_shadow')];
+    const sh = this.imgs[window.ART_REGISTRATION?.[img.teKey]?.shadow || img.teKey + '_shadow'];
     return sh && sh.naturalWidth ? sh : null;
   }
   drawBuildingFoundation(b) {
@@ -695,7 +700,7 @@ TE.Renderer = class {
     ctx.restore();
   }
 
-  // Подбор актуального спрайта здания с учётом его уровня (storage/carpenter/loading/nursery lvl1..3)
+  // Подбор рисунка с учётом уровня, включая расширенный склад и дом управляющего.
   getBuildingSpriteKey(b) {
     if (b.type === 'workers_hut' && b.h === 2 && this.imgs.house_workers_old?.width) return 'house_workers_old';
     // Если уровень ещё не загружен — выбираем ближайший нижний.
@@ -712,7 +717,9 @@ TE.Renderer = class {
     const { T, R, B, L, cx } = foot;
     const rect = this.buildingSpriteRect(b, foot);
     if (rect) {
-      const { img, x, y, w, h, fx } = rect;
+      const { img, x, y, w, h, art } = rect;
+      const { pile, baked } = art;
+      const fx = b.type === img.teKey ? art.fx : null;
       const sh = this.buildingShadow(b);
       if (sh) ctx.drawImage(sh, x, y, w, h);
       ctx.drawImage(img, x, y, w, h);
@@ -732,10 +739,10 @@ TE.Renderer = class {
       }
       // Декоративный штабель брёвен возле погрузочного пункта. У склада не рисуем (t68u, «убери брёвна около склада»):
       // на траве рядом со складом ничего не лежит, брёвна учитываются только в запасе.
-      if (b.type === 'loading' && this.imgs.logs_pile && this.imgs.logs_pile.width) {
+      if (b.type === 'loading' && baked !== 'logs_pile' && this.imgs.logs_pile && this.imgs.logs_pile.width) {
         const lp = this.imgs.logs_pile;
-        const lw = 42, lh = lp.height * lw / lp.width;
-        ctx.drawImage(lp, B.x - 54, B.y - 27 - lh, lw, lh);
+        const lw = art.pileWidth || 42, lh = lp.height * lw / lp.width;
+        ctx.drawImage(lp, pile ? x + w * pile[0] - lw / 2 : B.x - 54, (pile ? y + h * pile[1] : B.y - 27) - lh, lw, lh);
       }
       // Эпоха 2: белый пар над топящейся Котельной и над пилорамой/питомником, которым хватило пара
       const puff = (b.type === 'boiler' && b.burning) || ((b.type === 'steam_mill' || b.type === 'steam_nursery' || b.type === 'pulp_mill') && b.steamOk);
@@ -749,10 +756,10 @@ TE.Renderer = class {
         }
         ctx.restore();
       }
-      if ((b.type === 'water_mill' || b.type === 'stone_market' || b.type === 'steam_mill') && this.imgs.planks_pile && this.imgs.planks_pile.width) {
+      if ((b.type === 'water_mill' || b.type === 'stone_market' || b.type === 'steam_mill') && baked !== 'planks_pile' && this.imgs.planks_pile && this.imgs.planks_pile.width) {
         const pp = this.imgs.planks_pile;
-        const pw = 40, ph = pp.height * pw / pp.width;
-        ctx.drawImage(pp, B.x + 14, B.y - 27 - ph, pw, ph);
+        const pw = art.pileWidth || 40, ph = pp.height * pw / pp.width;
+        ctx.drawImage(pp, pile ? x + w * pile[0] - pw / 2 : B.x + 14, (pile ? y + h * pile[1] : B.y - 27) - ph, pw, ph);
       }
     } else {
       ctx.fillStyle = '#a0522d'; ctx.fillRect(cx - 50, B.y - 100, 100, 80);
@@ -895,12 +902,15 @@ TE.Renderer = class {
     const img = this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite];
     if (!img || !img.width) return null;
     const a = window.ART_REGISTRATION?.[img.teKey];
-    // У классической хижины кадр рассчитан на 2×2, даже в центре участка 2×3.
-    if (b.type === 'workers_hut' && b.h === 3 && img.teKey === 'house_workers')
-      foot = this.footprint(b.x, b.y + 0.5, 2, 2);
+    // Запасной рисунок может быть короче участка (старая хижина, запасной пункт для станции).
+    // Для старой хижины на длинном участке совмещаем боковую ступень с выходом. Сами клетки прежние.
+    if (a?.plan && (a.plan[0] !== b.w || a.plan[1] !== b.h)) {
+      const [pw, ph] = a.plan, k = Math.min(b.w / pw, b.h / ph);
+      foot = this.footprint(b.x + (b.w - pw * k) / 2, b.y + (b.h - ph * k) * (a.alignY ?? 0.5), pw * k, ph * k);
+    }
     const w = foot.span * (a?.scale || 1.18), h = img.height * w / img.width;
     const x = a ? foot.B.x - a.ax * w : foot.cx - w / 2;
-    return { img, x, y: foot.B.y - (a?.ay || (b.type === 'carpenter' ? 0.92 : 0.935)) * h, w, h, fx: a?.fx };
+    return { img, x, y: foot.B.y - (a?.ay || (b.type === 'carpenter' ? 0.92 : 0.935)) * h, w, h, art: a || {} };
   }
   forestRect(img, cx, cy, sc) {
     const a = window.ART_REGISTRATION?.[img.teKey] || {
@@ -937,10 +947,7 @@ TE.Renderer = class {
       return false;
     }
   }
-  // t68u (рабочие «заходят» за здания): рабочий стоит ЗА зданием, если его ступни в квадранте за передними гранями следа
-  // (x < правой грани и y < левой передней грани) — для любых следов N×M, вдоль задних сторон и вплотную к ним.
-  // Сначала рисуем всех рабочих поверх карты (сзади вперёд), затем для каждого, кто за зданием и пересекается с его спрайтом,
-  // рисуем эти здания поверх ТОЛЬКО по силуэту рабочего (маска source-in в маленьком буфере) — прочие объекты не затрагиваются.
+  // Непрозрачные пиксели здания закрывают рабочего. Для деревьев учитываем также глубину ствола.
   drawWorkersOccluded(now) {
     const list = (this.workers || []).filter(w => !w.inHut && !w.insideUid);
     if (!list.length) return;

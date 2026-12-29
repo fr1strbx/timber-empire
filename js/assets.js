@@ -5,7 +5,15 @@ TE.loadAssets = function () {
     // Новая хижина лесника (2026-11-29): подменяет house_forester везде (карта, карточка, окно). Старая — imgs.house_forester_old.
     const v2 = imgs.house_forester_v2; if (TE.HUT_V2 && v2 && v2.naturalWidth) { imgs.house_forester_old = imgs.house_forester; imgs.house_forester = v2; }
     const w2 = imgs.house_workers_v2; if (TE.WORKERS_V2 && w2 && w2.naturalWidth) { imgs.house_workers_old = imgs.house_workers; imgs.house_workers = w2; }
-    if (!imgs.house_workers_old) imgs.house_workers_old = imgs.house_workers;   // Доходный дом (2×2) рисуется старой хижиной 2×2
+    if (!imgs.house_workers_old) imgs.house_workers_old = imgs.house_workers;   // В том числе для старых сохранений с хижиной 2×2
+    // Если отдельный PNG промзоны не загрузился, остаётся предыдущая подстановка Эпохи 1.
+    const fallback = {
+      tenement: 'house_workers_old', boiler: 'stone_market', steam_mill: 'water_mill', steam_nursery: 'nursery_lvl1',
+      pulp_mill: 'carpenter_lvl1', rail_station: 'loading_lvl1', repair_depot: 'carpenter_lvl1', water_tower: 'storage_lvl1'
+    };
+    for (const [key, old] of Object.entries(fallback)) {
+      if (!imgs[key]?.naturalWidth) imgs[key] = imgs[old];
+    }
     return imgs; });
 };
 // Подбор варианта травы по типу местности: [индекс в листе 4×4 (слева-направо, сверху-вниз), вес]
