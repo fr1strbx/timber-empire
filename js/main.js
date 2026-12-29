@@ -37,7 +37,15 @@
     try {
       const d = g.getImageData(0, 0, c.width, c.height).data;
       for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    } catch (e) { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
+    } catch (e) {
+      // Local files can taint the canvas. Use the original game's cached crop
+      // for building cards, including the selected old/v2 sprite alias.
+      if (e.name === 'SecurityError' && location.protocol === 'file:') {
+        const url = window.ASSET_DATA[img.teKey];
+        return (thumbs[key] = url.replace(/^assets\/buildings\/([^/]+)$/, 'assets/ui/thumbs/$1'));
+      }
+      x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1;
+    }
     if (x1 < x0) { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
     const w = x1 - x0 + 1, h = y1 - y0 + 1, s = Math.min(1, 128 / Math.max(w, h));
     const o = document.createElement('canvas'); o.width = Math.round(w * s); o.height = Math.round(h * s);

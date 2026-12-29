@@ -1,4 +1,4 @@
-// Загрузка спрайтов из data URI (работает при открытии index.html через file://).
+// Относительные URL из assets_data.js. Как и раньше, ждём и загрузки, и ошибки.
 TE.loadAssets = function () {
   const imgs = {}; const keys = Object.keys(window.ASSET_DATA || {});
   return Promise.all(keys.map(k => new Promise(res => { const im = new Image(); im.onload = () => res(); im.onerror = () => res(); im.src = ASSET_DATA[k]; im.teKey = k; imgs[k] = im; }))).then(() => {
