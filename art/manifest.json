@@ -1174,17 +1174,17 @@
           0,
           255
         ],
-        "sha256": "ccc87b49c39de30ed9e03042349e0a01515fe9958e5fb7389be3944392860930",
-        "bytes": 1365777
+        "sha256": "669390ab88a75c37794e2e4ad7bf87ce363fbd543978a7b4fd0eaddfc8921582",
+        "bytes": 1756588
       },
       "runtime": {
         "path": "assets/buildings/storage_lvl1.png",
-        "sha256": "61f403eb53bd083c27abd9c000506f58c0b6e1d1743515b2925fbe89c0495eb4",
+        "sha256": "c52773ca5600473eda09bbe22ff83a53ddbc345a27f3ee524f2b3ffade030243",
         "size": [
-          532,
-          532
+          488,
+          488
         ],
-        "bytes": 293781,
+        "bytes": 312806,
         "alpha": [
           0,
           255
@@ -1193,95 +1193,95 @@
       "sourceRectInRuntime": [
         14,
         14,
-        504,
-        504
+        460,
+        460
       ],
       "groundContacts": [
         [
-          278,
-          1009
+          122,
+          948
         ],
         [
-          975,
-          996
+          198,
+          980
         ],
         [
-          642,
-          1205
+          250,
+          963
         ],
         [
-          323,
-          1035
+          334,
+          993
         ],
         [
-          340,
-          1035
+          438,
+          1036
         ],
         [
-          476,
-          1111
+          564,
+          1088
         ],
         [
-          602,
-          1186
+          565,
+          1115
         ],
         [
-          647,
-          1204
+          643,
+          1150
         ],
         [
-          680,
-          1183
+          717,
+          1118
         ],
         [
-          765,
-          1113
+          790,
+          1059
         ],
         [
-          782,
-          1110
+          938,
+          989
         ],
         [
-          821,
-          1086
+          1047,
+          977
         ],
         [
-          925,
-          1025
+          1123,
+          945
         ],
         [
-          579,
-          829
+          620,
+          735
         ]
       ],
       "entry": [
-        466,
-        1105
+        430,
+        1031
       ],
       "visibleWorld": [
-        191.072961,
-        280
+        214.463553,
+        194.112997
       ],
       "registration": {
         "plan": [
           2,
           2
         ],
-        "ax": 0.512218,
-        "ay": 0.941259,
-        "scale": 1.248659
+        "ax": 0.496617,
+        "ay": 0.991498,
+        "scale": 0.994699
       },
       "shadow": {
         "path": "assets/buildings/shadows/storage_lvl1_shadow.png",
-        "sha256": "fa7dd916c21c4ad80c739b565d166797e18fb03485c8c5eb02e9bd47760274fa",
+        "sha256": "80af62f524559a585e78b5ec48df9ae619fd0e581dfa4517f2c3ef22122a0eab",
         "size": [
-          266,
-          266
+          244,
+          244
         ],
-        "bytes": 5957,
+        "bytes": 4883,
         "alpha": [
           0,
-          158
+          117
         ]
       },
       "thumbnail": "assets/ui/thumbs/storage_lvl1.png",
@@ -4950,12 +4950,12 @@
       "priorPath": "assets/buildings/storage.png",
       "runtime": {
         "path": "assets/buildings/storage.png",
-        "sha256": "61f403eb53bd083c27abd9c000506f58c0b6e1d1743515b2925fbe89c0495eb4",
+        "sha256": "c52773ca5600473eda09bbe22ff83a53ddbc345a27f3ee524f2b3ffade030243",
         "size": [
-          532,
-          532
+          488,
+          488
         ],
-        "bytes": 293781,
+        "bytes": 312806,
         "alpha": [
           0,
           255
@@ -4966,9 +4966,9 @@
           2,
           2
         ],
-        "ax": 0.512218,
-        "ay": 0.941259,
-        "scale": 1.248659,
+        "ax": 0.496617,
+        "ay": 0.991498,
+        "scale": 0.994699,
         "shadow": "storage_lvl1_shadow"
       },
       "thumbnail": "assets/ui/thumbs/storage.png"

@@ -90,6 +90,15 @@ TE.Environment = class {
     for (let x = 0; x < map.W; x += 8) {
       const end = Math.min(map.W, x + 8);
       if (!visibleWater.slice(x, end).some(Boolean) || !visible((x + end) / 2, 650)) continue;
+      // The public pigment pass only needs the actual projected strip,
+      // not the large transparent triangles in its bounding rectangle.
+      let touches=false;
+      for (let i=x*4;i<=end*4;i++) {
+        const p=this.axis[i];
+        if (Math.abs((p.x-p.y)*X-cam.x)<=dx+4*X &&
+            Math.abs((p.x+p.y)*Y-cam.y)<=dy+4*Y) { touches=true; break; }
+      }
+      if (!touches) continue;
       const { c, left, up, width, height } = this.strips.get(x) || this.bed(x, end);
       ctx.drawImage(c, left, up, width, height);
     }
@@ -433,8 +442,13 @@ TE.Environment = class {
       const depth = 24 + 111*lobe;
       const wall = x/r.TW+y/r.TH > r.map.W || y/r.TH-x/r.TW > r.map.H;
       const hint = .25 + .34*smooth((a-b)/47);
+      const gx0=x/r.TW+y/r.TH, gy0=y/r.TH-x/r.TW;
+      const wet = gx0>=0 && gx0<=r.map.W ? smooth(TE.RIVER_HALF+1.3-Math.abs(TE.riverY(gx0)-gy0)) : 0;
+      // Shallow holes in the river need a few wisps even when a distant
+      // puff is clipped on all sides. Leave inland silhouettes unchanged.
       const falloff = wall ? smooth(a/(depth*.38)) :
-        hint*smooth((a-3)/depth) + (1-hint)*opacity;
+        Math.max(hint*smooth((a-3)/depth) + (1-hint)*opacity,
+          wet*smooth((b-2)/(35+60*lobe))*.88);
       image.data[4*k+3] = 255*(1-falloff);
       if (b > 115) continue;
       // Carry generic meadow / bank / water colour outwards. Never read the
@@ -577,10 +591,94 @@ TE.Environment = class {
         if (r.map.at(a, b) && r.fog.get(a, b)) return true;
       return false;
     });
-    return { open, seen, outside:inverse(open), hidden:inverse(seen), channel,
+    // A grass sprite has a small bleed across a shared edge. Only the
+    // visible cells and their immediate neighbours can survive the seal.
+    const ground=state.slice(), {W,H}=r.map;
+    for (let i=0;i<state.length;i++) if (state[i]) {
+      const x=i%W, y=Math.floor(i/W);
+      for (let j=Math.max(0,y-1);j<=Math.min(H-1,y+1);j++)
+        ground.fill(1,j*W+Math.max(0,x-1),j*W+Math.min(W,x+2));
+    }
+    const gained=defer && this.changes(cached.sky.basis,state,true);
+    const gains=gained?.length ? this.outline(2,state.map((v,i)=>v===2 && cached.sky.basis[i]!==2 ? 2 : 0)) : null;
+    return { open, seen, outside:inverse(open), hidden:inverse(seen), channel, ground,
+      water:this.wetMargins(state,seen),
       state, hints:state.includes(1),
+      gains, pendingBounds:gains && this.bounds(gained,160),
       pendingHint:defer && state.some((v,i)=>v===1 && !cached.sky.basis[i]),
       sky:defer ? cached.sky : { ...this.paintFog(open,seen), basis:state } };
+  }
+
+  // Small, soft material masks along the *seen* boundary. Use only public
+  // art and projection, never a copy of the world, tile data or a hidden
+  // object. Build with the logical delta so delayed sky replies are harmless.
+  wetMargins(state,seen) {
+    const r=this.r, {W,H}=r.map, patches=new Map(), contour=new Path2D();
+    const allowed=new Path2D(seen);
+    // Only a narrow ribbon outside known water gets the same public
+    // pigment. Patches tile in world coordinates with a blur gutter.
+    const size=320, pad=48, reach=80;
+    const add=(x,y,u,v)=>{
+      const a=r.toScreen(x,y), b=r.toScreen(u,v);
+      contour.moveTo(a.x,a.y); contour.lineTo(b.x,b.y);
+      for (let j=Math.floor((Math.min(a.y,b.y)-reach)/size); j*size<Math.max(a.y,b.y)+reach; j++)
+        for (let i=Math.floor((Math.min(a.x,b.x)-reach)/size); i*size<Math.max(a.x,b.x)+reach; i++) {
+          const id=i+','+j;
+          if (!patches.has(id)) {
+            patches.set(id,{left:i*size,top:j*size});
+            allowed.rect(i*size,j*size,size,size);
+          }
+        }
+    };
+    for (let x=0;x<W;x++) {
+      const mid=Math.floor(TE.riverY(x+.5));
+      for (let y=Math.max(0,mid-4);y<=Math.min(H-1,mid+4);y++) {
+        const k=y*W+x;
+        if (!state[k]) continue;
+        if (x && !state[k-1]) add(x,y,x,y+1);
+        if (x<W-1 && !state[k+1]) add(x+1,y,x+1,y+1);
+        if (y && !state[k-W]) add(x,y,x+1,y);
+        if (y<H-1 && !state[k+W]) add(x,y+1,x+1,y+1);
+      }
+    }
+    return {patches:[...patches.values()],allowed,contour,size,pad};
+  }
+
+  // Build the stationary reverse feather once, including pixels on the far
+  // side of each cache seam. The painter never sees the underlying scene.
+  edgePatch(layer,m) {
+    const {size,pad,contour}=layer.water, scale=.25, d=size+2*pad;
+    const {c,g}=this.stamp(m.left-pad,m.top-pad,d,d,scale);
+    g.fillStyle='#303c4a'; g.fillRect(m.left-pad,m.top-pad,d,d);
+    this.blit(g,layer.sky.rim);
+    g.lineCap='round';g.lineWidth=65;
+    g.globalCompositeOperation='destination-out';g.filter='blur(3px)';
+    g.stroke(contour);
+    m.basis=layer.sky.basis;
+    return m.c=c;
+  }
+
+  // The real terrain is already sealed before the public water plate is
+  // painted. Fade the plate back into the same anonymous sky underpaint.
+  // Roads, buildings, stones and other scene data never enter this pass.
+  paintChannel(now,layer) {
+    const {ctx}=this.r,{patches,allowed,size,pad}=layer.water;
+    ctx.save();
+    ctx.clip(allowed);
+    this.river(now);
+    ctx.restore();
+    if (!patches.length) return;
+    const {a:z,e:tx,f:ty}=ctx.getTransform();
+    ctx.save();ctx.clip(layer.hidden,'evenodd');ctx.resetTransform();
+    for (const m of patches) {
+      const u=tx+z*m.left,v=ty+z*m.top,x=Math.round(u),y=Math.round(v);
+      const w=Math.round(u+size*z)-x,h=Math.round(v+size*z)-y;
+      if (x>=ctx.canvas.width || y>=ctx.canvas.height || x+w<=0 || y+h<=0) continue;
+      const c=m.c && m.basis===layer.sky.basis ? m.c : this.edgePatch(layer,m);
+      const k=.25/z;
+      ctx.drawImage(c,pad*.25+(x-u)*k,pad*.25+(y-v)*k,w*k,h*k,x,y,w,h);
+    }
+    ctx.restore();
   }
 
   // Logical masks, camera and water culling change synchronously. Only the
@@ -626,6 +724,13 @@ TE.Environment = class {
         event.protection = this.outline(2,protectedCells);
         pass.addPath(event.protection);
         event.pass = pass;
+        // The exact pass is only a safety clip. Thin the volume *before*
+        // the boundary so neither a translated cloud nor a curl hits it.
+        const {left,top}=event.film;
+        const guard=this.stamp(left,top,event.w,event.h,Math.min(.16,event.body.scale));
+        guard.g.fill(event.protection,'evenodd');
+        this.feather(guard.g,event.protection,'source-over');
+        event.guard=guard;
       }
       this.prepareSky(next, this.requestId);
     }
@@ -643,7 +748,7 @@ TE.Environment = class {
         !window.createImageBitmap || this.noWorker) return synchronous();
     try {
       if (!this.painter) {
-        const worker = new Worker('js/fog-worker.js?v=fog-motion-v3');
+        const worker = new Worker('js/fog-worker.js?v=shore-depth-v1');
         worker.onmessage = ({data}) => {
           if (data.strip) {
             if (this.strips.has(data.x)) data.strip.c.close();
@@ -716,6 +821,7 @@ TE.Environment = class {
     sky.basis = current.state;
     this.releaseSky(current.sky);
     current.sky = sky;
+    current.draft=current.verge=null;
   }
 
   ease(t) { return t<=0 ? 0 : t>=1 ? 1 : t*t*(3-2*t); }
@@ -742,9 +848,9 @@ TE.Environment = class {
     const {left,top,w,h} = this.bounds(points,200);
     const scale = Math.min(1/3,Math.sqrt(840000/(w*h)));
     const body = this.stamp(left,top,w,h,scale);
-    // Capture the actual prior atmosphere only. No scene pixels enter the
-    // transition, even on the second of two overlapping rewards.
-    this.drawFog(body.g,now,old,this.reveals);
+    // Only clouds, including earlier wisps. Exclude the stationary opaque
+    // safety floor, meadow, bank pigment and projected water even at t=0.
+    this.drawFog(body.g,now,old,this.reveals,true);
     const {D,W,P} = distance, at = (x,y)=>D[(y+P)*W+x+P] ?? 99;
     const curls = [];
     let far = 1, dx = 0, dy = 0;
@@ -836,10 +942,27 @@ TE.Environment = class {
     // Only the local veil is erased. Never erase the scene.
     g.save();
     g.globalCompositeOperation='destination-out'; g.globalAlpha=1;
-    g.lineWidth=20; g.lineJoin='round'; g.stroke(e.protection);
+    this.blit(g,e.guard);
     g.restore();
     this.blit(ctx,film);
     ctx.restore();
+  }
+
+  // Rounded alpha ramp on an offscreen cloud layer only. The exact
+  // visibility path still runs after the final world-space offset.
+  feather(g,path,mode='destination-out') {
+    g.save();
+    g.globalCompositeOperation=mode;
+    g.lineJoin='round';
+    let last=0;
+    for (let n=12;n>=0;n--) {
+      const t=this.ease(1-n/13);
+      g.globalAlpha=(t-last)/(1-last);
+      g.lineWidth=12+n*8;
+      g.stroke(path);
+      last=t;
+    }
+    g.restore();
   }
 
   stamp(left,top,w,h,scale) {
@@ -875,14 +998,56 @@ TE.Environment = class {
     this.blit(ctx,sky.front, Math.sin(.112*t+1)*13, Math.cos(.105*t)*5, .9*cap);
   }
 
-  concealed(ctx,layer,now,hints=false) {
+  seal(ctx,layer,backdrop=false) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    if (!backdrop) ctx.clip(layer.hidden,'evenodd');
+    ctx.fillStyle='#303c4a'; ctx.fillRect(-16384,-16384,32768,32768);
+    this.blit(ctx,layer.sky.rim);
+    // While the old sky is in flight its dark inner edge can now be in
+    // the middle of the new bank. Underlay a sample of anonymous meadow
+    // just beyond that edge. Water is always projected after this pass.
+    if (layer.gains && layer.sky.basis!==layer.state) {
+      if (!layer.verge) {
+        const {left,top,w,h}=layer.pendingBounds;
+        const plate=this.stamp(left,top,w,h,Math.min(.25,Math.sqrt(240000/(w*h))));
+        const g=plate.g;
+        g.lineJoin='round'; g.strokeStyle=this.pigments(g).land;
+        this.feather(g,layer.gains,'source-over');
+        layer.verge=plate;
+      }
+      this.r.mapPath(ctx);ctx.clip();this.blit(ctx,layer.verge);
+    }
+    ctx.restore();
+  }
+
+  atmosphere(ctx,layer,now,hints=false,isolated=false) {
     const {sky} = layer;
     ctx.globalAlpha = 1;
-    if (hints) { ctx.save(); ctx.clip(layer.hidden,'evenodd'); }
-    ctx.fillStyle = '#303c4a'; ctx.fillRect(-16384,-16384,32768,32768);
-    this.blit(ctx,sky.rim);
-    if (hints) ctx.restore();
-    ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
+    if (hints) {
+      ctx.save(); ctx.clip(layer.seen,'evenodd');
+      ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
+      ctx.restore();
+    }
+    // Until the painter replies the old sky and departing film both
+    // contain the same bank. Feather the old side too, on a bounded
+    // atmosphere-only surface. Never punch a hole in the game canvas.
+    const stale=layer.gains && sky.basis!==layer.state;
+    if (stale && !isolated) {
+      const {a:z,e:x,f:y}=ctx.getTransform();
+      const w=ctx.canvas.width/z,h=ctx.canvas.height/z;
+      const s=Math.min(.3,Math.sqrt(620000/(w*h)));
+      let d=layer.draft;
+      if (!d || d.c.width!==Math.ceil(w*s) || d.c.height!==Math.ceil(h*s)) {
+        d=layer.draft=this.stamp(-x/z,-y/z,w,h,s);
+      }
+      d.left=-x/z; d.top=-y/z; d.scale=s;
+      d.g.setTransform(s,0,0,s,-d.left*s,-d.top*s);
+      d.g.clearRect(d.left,d.top,w+1/s,h+1/s);
+      this.atmosphere(d.g,layer,now,false,true);
+      this.blit(ctx,d);
+      return;
+    }
     this.drift(ctx,sky,now);
     if (this.weather && now<this.weather.end) {
       const e = this.weather;
@@ -891,6 +1056,7 @@ TE.Environment = class {
       this.blit(ctx,e,1.6*t,-.8*t,1-t);
       if (hints) ctx.restore();
     }
+    if (stale) this.feather(ctx,layer.gains);
   }
 
   exterior(layer,now) {
@@ -900,20 +1066,21 @@ TE.Environment = class {
     // its largest lobe and drift, but leave the rest of the map untouched.
     const {left,top,w,h} = this.bounds(points,1180);
     const patch = this.stamp(left,top,w,h,Math.min(.2,Math.sqrt(980000/(w*h))));
-    this.concealed(patch.g,layer,now);
+    this.atmosphere(patch.g,layer,now,false,true);
     patch.start = now;
     patch.end = now+1350;
     return patch;
   }
 
-  drawFog(ctx, now, layer, reveals=[]) {
+  drawFog(ctx, now, layer, reveals=[], cloudsOnly=false) {
     // First cover hidden land with a permanent, fully opaque floor.
     // Current.open and all hints are outside that floor. Suppress stale
     // opaque art only for newly hinted cells until their own sky arrives.
     const pending = layer.pendingHint && layer.sky.basis!==layer.state;
     const shared = layer.hints && !pending;
+    if (!cloudsOnly) this.seal(ctx,layer);
     ctx.save(); ctx.clip(shared ? layer.outside : layer.hidden,'evenodd');
-    this.concealed(ctx,layer,now,shared);
+    this.atmosphere(ctx,layer,now,shared);
     ctx.restore();
     if (pending) {
       ctx.save(); ctx.clip(layer.seen,'evenodd'); ctx.clip(layer.outside,'evenodd');

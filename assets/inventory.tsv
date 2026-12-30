@@ -42,7 +42,7 @@ stone_market	2	assets/buildings/stone_market.png	332807	4d0ad2b4c107c166712dd3c9
 sapling	1	assets/terrain/forest/sapling.png	20062	2072bb0bee9ad8a85443fb3e9afae12e7e29d44ba0fe6a33975915b172896bcc	138	214	RGBA	0	255	render
 logs_pile	1	assets/buildings/props/logs_pile.png	15459	628dfb8cd1e97c8e0457d6e9cfb7b29aa01ed1076efa067aacbc1f8e06378659	96	83	RGBA	0	255	render
 planks_pile	1	assets/buildings/props/planks_pile.png	14635	5167e139fc6978943b98e0811e5c1104412486dc9ac33f489af380a828432f2b	96	77	RGBA	0	255	render
-storage_lvl1	1	assets/buildings/storage_lvl1.png	293781	61f403eb53bd083c27abd9c000506f58c0b6e1d1743515b2925fbe89c0495eb4	532	532	RGBA	0	255	render+main:thumb+windows
+storage_lvl1	1	assets/buildings/storage_lvl1.png	312806	c52773ca5600473eda09bbe22ff83a53ddbc345a27f3ee524f2b3ffade030243	488	488	RGBA	0	255	render+main:thumb+windows
 storage_lvl2	1	assets/buildings/storage_lvl2.png	340230	15457c9a61319742a8b8e30c1133e0208972e889b18aab71550a3479c21be93a	473	473	RGBA	0	255	render+main:thumb+windows
 storage_lvl3	1	assets/buildings/storage_lvl3.png	274387	ec9255ab9167db4c817328f9a45ef57a23ac23ef8a87ad64b339701f7f116774	438	438	RGBA	0	255	render+main:thumb+windows
 carpenter_lvl1	1	assets/buildings/carpenter_lvl1.png	211896	ce120a8a35ba725ae8916eca728c46474f5e8f96246c4e4d88d3815cda9c1fac	554	291	RGBA	0	255	render+main:thumb+windows
@@ -54,7 +54,7 @@ loading_lvl3	1	assets/buildings/loading_lvl3.png	237713	03060eb8ecfbab72a7e80a24
 nursery_lvl1	1	assets/buildings/nursery_lvl1.png	216402	67fb85829f7002efd5901fb6cb6c6460d0e71e61333cf1865026d61efea5eda9	635	332	RGBA	0	255	render+main:thumb+windows
 nursery_lvl2	1	assets/buildings/nursery_lvl2.png	211979	74f79bdd1bfa5a2cf2360da33ffdc96ccd5911c41d4fd4ef9777606f788e34a8	443	443	RGBA	0	255	render+main:thumb+windows
 nursery_lvl3	1	assets/buildings/nursery_lvl3.png	210373	c52dd58d8c909f9062b25900ddc1cfe08d38ccde676c070bf7db7c16027a23e3	432	432	RGBA	0	255	render+main:thumb+windows
-storage	2	assets/buildings/storage.png	293781	61f403eb53bd083c27abd9c000506f58c0b6e1d1743515b2925fbe89c0495eb4	532	532	RGBA	0	255	render+main:thumb+windows
+storage	2	assets/buildings/storage.png	312806	c52773ca5600473eda09bbe22ff83a53ddbc345a27f3ee524f2b3ffade030243	488	488	RGBA	0	255	render+main:thumb+windows
 carpenter	2	assets/buildings/carpenter.png	211896	ce120a8a35ba725ae8916eca728c46474f5e8f96246c4e4d88d3815cda9c1fac	554	291	RGBA	0	255	render+main:thumb+windows
 loading	2	assets/buildings/loading.png	157609	b7b6cb457b028fb12883b4c4f9ba3f14a207f0a9d71c64e5aad4301d6dc4f15f	414	414	RGBA	0	255	render+main:thumb+windows
 nursery	2	assets/buildings/nursery.png	216402	67fb85829f7002efd5901fb6cb6c6460d0e71e61333cf1865026d61efea5eda9	635	332	RGBA	0	255	render+main:thumb+windows
@@ -138,7 +138,7 @@ nursery_lvl1_shadow	1	assets/buildings/shadows/nursery_lvl1_shadow.png	4954	6349
 nursery_lvl2_shadow	1	assets/buildings/shadows/nursery_lvl2_shadow.png	7082	b1bab13345028a192af89cf4a414f723f6f8188c43cbe97253358d02cb9fddfe	222	222	RGBA	0	157	render
 nursery_lvl3_shadow	1	assets/buildings/shadows/nursery_lvl3_shadow.png	6874	2a842ec7c95af2afc88ce5ff0688f74a34ee182d39327a31165ee49a1d9fb2f3	216	216	RGBA	0	156	render
 stone_market_shadow	1	assets/buildings/shadows/stone_market_shadow.png	5327	1ce6e4fe5db413c5662b22862bbc4b31aef1e4c9c1bb44215e2fd0bf593c0dd1	239	239	RGBA	0	158	render
-storage_lvl1_shadow	1	assets/buildings/shadows/storage_lvl1_shadow.png	5957	fa7dd916c21c4ad80c739b565d166797e18fb03485c8c5eb02e9bd47760274fa	266	266	RGBA	0	158	render
+storage_lvl1_shadow	1	assets/buildings/shadows/storage_lvl1_shadow.png	4883	80af62f524559a585e78b5ec48df9ae619fd0e581dfa4517f2c3ef22122a0eab	244	244	RGBA	0	117	render
 storage_lvl2_shadow	1	assets/buildings/shadows/storage_lvl2_shadow.png	5537	651614379444cee6464ef41b6ef0e4160e6ced5360779e082aed05f2975bb25f	237	237	RGBA	0	156	render
 storage_lvl3_shadow	1	assets/buildings/shadows/storage_lvl3_shadow.png	6633	58aca066a4e8d5e1f9057bc3428c2fbf37b2e40b72958f96e7f341ebc4b108aa	219	219	RGBA	0	156	render
 water_mill_shadow	1	assets/buildings/shadows/water_mill_shadow.png	7444	092b60fd69e47614fd4672e75f60bce7867f0d8c47a9b1f35ea39e3e901ff588	256	256	RGBA	0	155	render

@@ -100,7 +100,7 @@ async function check() {
     const frame = t => {
       ctx.resetTransform(); ctx.clearRect(0,0,c.width,c.height);
       ctx.setTransform(z,0,0,z,c.width/2-p.x*z,c.height/2-p.y*z);
-      env.drawFog(ctx,t,layer,null,1);
+      env.drawFog(ctx,t,layer);
       return ctx.getImageData(0,0,c.width,c.height).data;
     };
     const a=frame(2000), b=frame(15680), repeat=frame(2000);
@@ -138,7 +138,8 @@ async function check() {
   const before = instant(), bytes = fog.state.slice(), cell=map.at(32,17), obj=cell.obj;
   expect(TE.canPlaceBuilding(map,fog,'road',32,17).ok,'dirt road lot');
   TE.placeBuilding(map,'road',32,17); fog.recompute();
-  r.draw(epoch+450);
+  // Compare the moving surface at identical simulation AND presentation times.
+  r.draw(epoch+4500,epoch+450);
   expect(bytes.every((v,i)=>v===fog.state[i]) && reward===r.fogLayer &&
     firstEvent===env.reveals[0] && r.fadeT0===epoch && before===instant(),'road restarted retreat');
   expect(!fog.reveal(TE.QUESTS[0].reveal),'duplicate reward');
@@ -314,6 +315,8 @@ async function check() {
     await page.fill('#authLogin','Fixture'); await page.fill('#authPass','fake');
     await page.click('#authSubmit'); await page.waitForFunction(()=>window.TE?.game?.sel);
     const result=await page.evaluate(check);
+    const manifest=require('../art/manifest.json').artwork;
+    result.presentation=await page.evaluate(require('./check_presentation.js'),manifest);
     console.log(JSON.stringify(result));
     assert.deepEqual(errors,[]); assert.deepEqual(result.bad,[0,0,0]);
     assert(result.pixels.every(Boolean) && result.hintAlpha[0]>0 && result.hintAlpha[1]<255);

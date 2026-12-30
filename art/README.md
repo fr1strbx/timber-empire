@@ -12,6 +12,10 @@ The reference revision is [c6c4ceb](https://github.com/fr1strbx/timber-empire/tr
 - `groundContacts` and `entry` are measured or estimated landmarks in native source pixels. Some rear supports are hidden behind walls. `sourceRectInRuntime` gives left, top, width and height of that source in the runtime PNG. `registration.ax` and `ay` are fractions of the runtime frame. An anchor beyond the bottom of the frame is valid when the building is set back from the lot tip.
 - `fx` marks an outlet or waterwheel. `pile` marks the bottom center of the stock overlay, and `baked` suppresses an equivalent stock overlay already present in a drawing. Contact shadows are derived from the lower portion of the corresponding runtime alpha mask, softened and constrained to the ground plane, then drawn in the exact sprite rectangle. The former yard remains available through `?yard=old`.
 
+### Timber store, level 1
+
+The revised `storage_lvl1` master replaces the tall hoist shed from [005600b](https://github.com/fr1strbx/timber-empire/commit/005600b5456dba132af1e5b6a469b1ccb38f8ea1). The three visible masonry toes are at (198, 980), (643, 1150) and (1047, 977). The fourth support is behind the stack. The contact bounds in the two projected coordinates y + x/2 and y − x/2 give a plan centre of (622.5, 946.5). The front tile corner sits 64 world pixels below that centre. The 1254×1254 master occupies a 460×460 square inside the runtime frame. Both image keys, the contact shadow, the ghost, picking and both thumbnail paths use this registration. Stock and posts are part of the drawing.
+
 ## Ground and camera
 
 The 48×48 map retains seed 1337. One step along x adds (64, 32) and one step along y adds (−64, 32) world pixels. For a lot starting at (x, y), the four corners are the projections of (x, y), (x+w, y), (x+w, y+h) and (x, y+h). The center of the screen is the camera origin. The inverse first undoes camera translation and zoom, then uses x = u/128 + v/64 and y = v/64 − u/128. Half-open tile selection compensates for floating point noise at integral boundaries. Build mode centers the full lot at the pointer.
@@ -43,7 +47,7 @@ For the forest, the trunk or root is fixed at the original jittered tile center.
 | [house_workers_v2](../assets/buildings/house_workers_v2.png) | house_workers_v2 | 2×3 | [1254×1254](masters/house_workers_v2.png) | 589×589 | 339×323 → 310×294 | [card](../assets/ui/thumbs/house_workers_v2.png) |
 | [water_mill](../assets/buildings/water_mill.png) | water_mill | 2×3 | [1254×1254](masters/water_mill.png) | 512×512 | 333×351 → 266×241 | [card](../assets/ui/thumbs/water_mill.png) |
 | [stone_market](../assets/buildings/stone_market.png) | stone_market | 2×2 | [1254×1254](masters/stone_market.png) | 477×477 | 293×298 → 217×222 | [card](../assets/ui/thumbs/stone_market.png) |
-| [storage_lvl1](../assets/buildings/storage_lvl1.png) | storage_lvl1 | 2×2 | [1254×1254](masters/storage_lvl1.png) | 532×532 | 295×290 → 191×280 | [card](../assets/ui/thumbs/storage_lvl1.png) |
+| [storage_lvl1](../assets/buildings/storage_lvl1.png) | storage_lvl1 | 2×2 | [1254×1254](masters/storage_lvl1.png) | 488×488 | 295×290 → 214×194 | [card](../assets/ui/thumbs/storage_lvl1.png) |
 | [storage_lvl2](../assets/buildings/storage_lvl2.png) | storage_lvl2 | 2×2 | [1254×1254](masters/storage_lvl2.png) | 473×473 | 284×284 → 243×221 | [card](../assets/ui/thumbs/storage_lvl2.png) |
 | [storage_lvl3](../assets/buildings/storage_lvl3.png) | storage_lvl3 | 2×2 | [1254×1254](masters/storage_lvl3.png) | 438×438 | 283×287 → 214×195 | [card](../assets/ui/thumbs/storage_lvl3.png) |
 | [carpenter_lvl1](../assets/buildings/carpenter_lvl1.png) | carpenter_lvl1 | 2×2 | [1774×887](masters/carpenter_lvl1.png) | 554×291 | 257×175 → 236×147 | [card](../assets/ui/thumbs/carpenter_lvl1.png) |

@@ -70,12 +70,14 @@ TE.Renderer = class {
       while (w * sc < w / 2) { const c = document.createElement('canvas'); c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); src = c; sc *= w / c.width; w = c.width; h = c.height; }
       const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); imgs[k] = c; }
     return (this.g2cache = { key, imgs }); }
-  drawGrassV2() { const { ctx, map, TW, TH, canvas } = this, z = this.cam.zoom, im0 = this.imgs.grass2_00, k = TW / (im0.naturalWidth - 8);   // ромб = TW, поля 4 px
+  drawGrassV2(ctx=this.ctx) { const { map, TW, TH, canvas } = this, z = this.cam.zoom, im0 = this.imgs.grass2_00, k = TW / (im0.naturalWidth - 8);   // ромб = TW, поля 4 px
     const x0 = this.cam.x - canvas.width / 2 / z - TW, x1 = this.cam.x + canvas.width / 2 / z + TW, y0 = this.cam.y - canvas.height / 2 / z - TH * 2, y1 = this.cam.y + canvas.height / 2 / z + TH;
     if (!this.g2keys) this.g2keys = map.tiles.map(t => 'grass2_' + TE.pickGrass(t).slice(6));
     const set = this.grass2Scaled(TW * z * (window.devicePixelRatio || 1)).imgs, dx = 4 * k, dw = im0.naturalWidth * k, dh = im0.naturalHeight * k;
     ctx.save(); this.mapPath(ctx); ctx.clip();
+    const ground=this.fogLayer?.ground;
     for (let i = 0; i < map.tiles.length; i++) { const t = map.tiles[i];
+      if (ground && !ground[t.y*map.W+t.x]) continue;
       const p = this.toScreen(t.x, t.y); if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
       if (this.D && this.distAt(t.x, t.y) > this.BAND + 1 && !this.fog.get(t.x, t.y)) continue;
       ctx.drawImage(set[this.g2keys[i]], p.x - TW / 2 - dx, p.y - dx, dw, dh); }
@@ -142,19 +144,48 @@ TE.Renderer = class {
     const z = this.cam.zoom || 1, mx = Math.min(500, this.canvas.width / (4 * z)), my = Math.min(500, this.canvas.height / (4 * z));
     this.cam.x = Math.min(b.x1 + mx, Math.max(b.x0 - mx, this.cam.x)); this.cam.y = Math.min(b.y1 + my, Math.max(b.y0 - my, this.cam.y)); }
   screenToWorld(px, py) { const z = this.cam.zoom; return { x: (px - this.canvas.width / 2) / z + this.cam.x, y: (py - this.canvas.height / 2) / z + this.cam.y }; }
-  drawLayer(c) { this.ctx.drawImage(c, -this.ox, -this.oy, c.width / this.S, c.height / this.S); }
+  drawLayer(c,ctx=this.ctx) { ctx.drawImage(c, -this.ox, -this.oy, c.width / this.S, c.height / this.S); }
+
+  // The opaque seal and clipped grass do not move with the clouds. Reuse
+  // just this viewport after two stationary frames. A new logical layer,
+  // sky reply, resize, DPR change or camera move invalidates it immediately.
+  drawBacking() {
+    const {ctx,canvas,cam,fogLayer:layer}=this, {width:w,height:h}=canvas;
+    const draw=g=>{
+      this.env.seal(g,layer,true);
+      g.save(); g.clip(layer.seen,'evenodd');
+      this.drawLayer(this.groundLayer,g);
+      if (this.grassV2) this.drawGrassV2(g);
+      g.restore();
+    };
+    const key=[cam.x,cam.y,cam.zoom,w,h,window.devicePixelRatio,this.grassV2].join();
+    if (w*h>1600000 || layer.view!==key || layer.under!==layer.sky.basis) {
+      layer.view=key; layer.under=layer.sky.basis; layer.cached=false;
+      draw(ctx);
+      return;
+    }
+    let c=this.backing;
+    if (!c || c.width!==w || c.height!==h) c=this.backing=this.env.surface(w,h);
+    if (!layer.cached) {
+      const g=c.getContext('2d');
+      g.setTransform(ctx.getTransform()); draw(g);
+      layer.cached=true;
+    }
+    ctx.save(); ctx.resetTransform(); ctx.drawImage(c,0,0); ctx.restore();
+  }
 
   draw(now, fogNow = now) {
     const { ctx, canvas, map, fog, TW, TH } = this, O = TE.OBJ, z = this.cam.zoom;
-    ctx.setTransform(1, 0, 0, 1, 0, 0); const bg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 100, canvas.width / 2, canvas.height / 2, canvas.width);
-    bg.addColorStop(0, '#3b4552'); bg.addColorStop(1, '#232a33'); ctx.fillStyle = bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(z, 0, 0, z, canvas.width / 2 - this.cam.x * z, canvas.height / 2 - this.cam.y * z);
     if (this.fogVer !== fog.version) this.env.updateFog(fogNow);
     this.env.advanceFog(fogNow);
 
-    this.drawLayer(this.groundLayer);
-    if (this.grassV2) this.drawGrassV2();
-    this.env.river(now);
+    // Build the opaque backing first. Clipping both the dark floor and
+    // the rim separately against the terrain leaves a dark AA hairline.
+    this.drawBacking();
+    // Only anonymous projected water colour crosses the visibility edge.
+    this.env.paintChannel(now,this.fogLayer);
+    ctx.save(); ctx.clip(this.fogLayer.seen,'evenodd');
 
     const vx0 = this.cam.x - canvas.width / 2 / z - TW * 2, vx1 = this.cam.x + canvas.width / 2 / z + TW * 2;
     const vy0 = this.cam.y - canvas.height / 2 / z - TH * 5, vy1 = this.cam.y + canvas.height / 2 / z + TH * 3;
@@ -175,7 +206,8 @@ TE.Renderer = class {
 
     // Finish ground visibility before drawing the silhouettes of visible objects.
     this.env.crossing(map.bridge, now);
-    this.env.drawFog(ctx, fogNow, this.fogLayer, this.env.reveals);
+    ctx.restore();
+    this.env.drawFog(ctx, fogNow, this.fogLayer, this.env.reveals, true);
 
     // 3) Видимые объекты. Точка переднего угла может быть за краем экрана, пока крыша ещё видна.
     this._badges = [];
@@ -791,7 +823,16 @@ TE.Renderer = class {
       return false;
     }
   }
-  // Непрозрачные пиксели здания закрывают рабочего. Для деревьев учитываем также глубину ствола.
+  // A ray from the feet towards the camera increases both grid coordinates.
+  // Crossing either front face puts the entire pose in front of the lot.
+  // At the two side corners use the projected corner depth for eave overlap.
+  behindBuilding(w, b) {
+    const x = b.x + b.w, y = b.y + b.h;
+    if (w.x >= x && w.y < b.y) return w.x - x < b.y - w.y;
+    if (w.y >= y && w.x < b.x) return w.y - y < b.x - w.x;
+    return w.x < x && w.y < y;
+  }
+  // Only actual foreground silhouettes can cut into the moving sprite.
   drawWorkersOccluded(now) {
     const list = (this.workers || []).filter(w => !w.inHut && !w.insideUid);
     if (!list.length) return;
@@ -806,10 +847,9 @@ TE.Renderer = class {
           w.y >= Math.floor(bridge.y0) && w.y < Math.ceil(bridge.y1)) occ.push(this.env.rail);
       for (const b of this.map.buildings) {
         if (fog && fog.get && fog.get(b.x + b.w - 1, b.y + b.h - 1) !== 2) continue;   // здание не нарисовано (туман)
+        if (!this.behindBuilding(w, b)) continue;
         const r = this.buildingSpriteRect(b); if (!r) continue;
         if (r.x > bx0 + bw || r.x + r.w < bx0 || r.y > by0 + bh || r.y + r.h < by0) continue;
-        // Вырезаются только непрозрачные пиксели спрайта. Рабочий на мосту больше не рисуется
-        // сквозь навес хижины и склада; стоящий перед фасадом, куда спрайт не достаёт, остаётся целиком.
         occ.push(r);
       }
       // t70u: деревья, чья подошва ствола ниже ступней рабочего (ближе к зрителю), закрывают его кроной и стволом.

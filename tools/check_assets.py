@@ -130,9 +130,27 @@ def main():
             'master coverage')
     added = environment(registry, allowed)
     if args.baseline:
-        require((ROOT / 'assets/inventory.tsv').read_bytes().startswith(original('assets/inventory.tsv', ISO)),
-                'modified pre-existing asset inventory')
-        for name in ('js/main.js', 'js/config.js', 'js/assets.js', 'art/manifest.json'):
+        # Only the level-one shed, its alias and contact shadow were re-authored.
+        # Keep the original inventory order, paths and all other rows pinned.
+        retired = {'storage', 'storage_lvl1', 'storage_lvl1_shadow'}
+        previous = original('assets/inventory.tsv', ISO).decode().splitlines()
+        current = (ROOT / 'assets/inventory.tsv').read_text().splitlines()
+        for i, line in enumerate(previous):
+            fields = line.split('\t')
+            if fields[0] in retired and fields[-1] != 'superseded':
+                now = current[i].split('\t')
+                require(fields[:3] == now[:3] and fields[7:9] == now[7:9]
+                        and fields[-1] == now[-1], 'inventory identity ' + fields[0])
+            else:
+                require(line == current[i], 'inventory row ' + fields[0])
+        reference = json.loads(original('art/manifest.json', ISO))['artwork']
+        require(set(reference) == set(art), 'artwork keys')
+        for key, item in reference.items():
+            editable = {'master', 'runtime', 'sourceRectInRuntime', 'groundContacts', 'entry',
+                        'visibleWorld', 'registration', 'shadow'} if key in retired else set()
+            require(item.keys() == art[key].keys() and
+                    all(item[k] == art[key][k] for k in item.keys() - editable), 'artwork ' + key)
+        for name in ('js/main.js', 'js/config.js', 'js/assets.js'):
             expected_file = original(name, ISO)
             if name == 'js/main.js':
                 # Pass the wall clock to the fog renderer. All simulation and save code

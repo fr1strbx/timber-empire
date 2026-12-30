@@ -32,7 +32,7 @@ window.ASSET_DATA = {
   "stone_market": "assets/buildings/stone_market.png?v=4d0ad2b4c107",
   "house_workers": "assets/buildings/house_workers.png?v=4e508cd5395a",
   "carpenter": "assets/buildings/carpenter.png?v=ce120a8a35ba",
-  "storage": "assets/buildings/storage.png?v=61f403eb53bd",
+  "storage": "assets/buildings/storage.png?v=c52773ca5600",
   "loading": "assets/buildings/loading.png?v=b7b6cb457b02",
   "nursery": "assets/buildings/nursery.png?v=67fb85829f70",
   "torvald": "assets/ui/torvald.png?v=7594d6638388",
@@ -41,7 +41,7 @@ window.ASSET_DATA = {
   "sapling": "assets/terrain/forest/sapling.png?v=2072bb0bee9a",
   "logs_pile": "assets/buildings/props/logs_pile.png?v=628dfb8cd1e9",
   "planks_pile": "assets/buildings/props/planks_pile.png?v=5167e139fc69",
-  "storage_lvl1": "assets/buildings/storage_lvl1.png?v=61f403eb53bd",
+  "storage_lvl1": "assets/buildings/storage_lvl1.png?v=c52773ca5600",
   "storage_lvl2": "assets/buildings/storage_lvl2.png?v=15457c9a6131",
   "storage_lvl3": "assets/buildings/storage_lvl3.png?v=ec9255ab9167",
   "carpenter_lvl1": "assets/buildings/carpenter_lvl1.png?v=ce120a8a35ba",
@@ -133,7 +133,7 @@ window.ASSET_DATA = {
   "nursery_lvl2_shadow": "assets/buildings/shadows/nursery_lvl2_shadow.png?v=b1bab1334502",
   "nursery_lvl3_shadow": "assets/buildings/shadows/nursery_lvl3_shadow.png?v=2a842ec7c95a",
   "stone_market_shadow": "assets/buildings/shadows/stone_market_shadow.png?v=1ce6e4fe5db4",
-  "storage_lvl1_shadow": "assets/buildings/shadows/storage_lvl1_shadow.png?v=fa7dd916c21c",
+  "storage_lvl1_shadow": "assets/buildings/shadows/storage_lvl1_shadow.png?v=80af62f52455",
   "storage_lvl2_shadow": "assets/buildings/shadows/storage_lvl2_shadow.png?v=651614379444",
   "storage_lvl3_shadow": "assets/buildings/shadows/storage_lvl3_shadow.png?v=58aca066a4e8",
   "water_mill_shadow": "assets/buildings/shadows/water_mill_shadow.png?v=092b60fd69e4",
@@ -313,9 +313,9 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.512218,
-    "ay": 0.941259,
-    "scale": 1.248659
+    "ax": 0.496617,
+    "ay": 0.991498,
+    "scale": 0.994699
   },
   "storage_lvl2": {
     "plan": [
@@ -573,9 +573,9 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.512218,
-    "ay": 0.941259,
-    "scale": 1.248659,
+    "ax": 0.496617,
+    "ay": 0.991498,
+    "scale": 0.994699,
     "shadow": "storage_lvl1_shadow"
   },
   "loading": {
