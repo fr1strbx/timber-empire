@@ -11,6 +11,7 @@ import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+PREVIOUS = 'b8c865247e822e7a1170613d40dd33b70704b2a3'
 UNPACK = 'c6c4ceb9cf9b3eefe0ba71e09659670bdc41e1e0'
 ISO = '6b44dedcadb774f814065ce2d3c3bc55a1549822'
 BASE = '90b2be738a7d3ae6601c97c898410867ca5e2990'
@@ -50,6 +51,19 @@ def check_registration(key, info):
         y = (top + v * height / sh - rh * anchor['ay']) * scale
         require(-64 * w <= y + x / 2 <= 0 and -64 * h <= y - x / 2 <= 0,
                 f'{key} contact ({u}, {v}) outside lot')
+    if 'step' in anchor:
+        # The threshold metadata used by the road apron must land on the
+        # painted doorstep at the exact size used for rendering.
+        u, v = info['entry']
+        x = (left + u * width / sw - rw * anchor['ax']) * scale
+        y = (top + v * height / sh - rh * anchor['ay']) * scale
+        step = anchor['step']
+        a, b = step['at']
+        require(abs(w + (y + x/2)/64 - a) < .001 and abs(h + (y - x/2)/64 - b) < .001,
+                key + ' doorstep')
+        along, length, gap = (b, h, w-a) if step['edge'] == 'x' else (a, w, h-b)
+        require(step['edge'] in ('x', 'y') and 0 < step['halfWidth'] <= min(along, length-along)
+                and 0 <= gap < .25, key + ' apron bounds')
     for label in ('pile', 'fx'):
         if label in anchor:
             require(all(0 <= pos <= 1 for pos in anchor[label]), key + ' ' + label)
@@ -130,11 +144,17 @@ def main():
             'master coverage')
     added = environment(registry, allowed)
     if args.baseline:
-        # Only the level-one shed, its alias and contact shadow were re-authored.
-        # Keep the original inventory order, paths and all other rows pinned.
-        retired = {'storage', 'storage_lvl1', 'storage_lvl1_shadow'}
-        previous = original('assets/inventory.tsv', ISO).decode().splitlines()
+        # Limit the new render pass to the surveyed buildings, their contact
+        # shadows, one thumbnail alias and the original shed's shadow.
+        rebuilt = set("""
+            house_forester_v2 house_forester_lvl2 house_workers_v2 tenement
+            carpenter_lvl1 carpenter_lvl2 storage_lvl2 storage_lvl3 storage_lvl4
+            water_mill loading_lvl3 stone_market steam_nursery boiler steam_mill pulp_mill
+        """.split())
+        retired = rebuilt | {k + '_shadow' for k in rebuilt} | {'storage_lvl1_shadow', 'carpenter'}
+        previous = original('assets/inventory.tsv', PREVIOUS).decode().splitlines()
         current = (ROOT / 'assets/inventory.tsv').read_text().splitlines()
+        require(len(current) == len(previous), 'registry length')
         for i, line in enumerate(previous):
             fields = line.split('\t')
             if fields[0] in retired and fields[-1] != 'superseded':
@@ -143,21 +163,31 @@ def main():
                         and fields[-1] == now[-1], 'inventory identity ' + fields[0])
             else:
                 require(line == current[i], 'inventory row ' + fields[0])
-        reference = json.loads(original('art/manifest.json', ISO))['artwork']
+        reference = json.loads(original('art/manifest.json', PREVIOUS))['artwork']
         require(set(reference) == set(art), 'artwork keys')
         for key, item in reference.items():
             editable = {'master', 'runtime', 'sourceRectInRuntime', 'groundContacts', 'entry',
                         'visibleWorld', 'registration', 'shadow'} if key in retired else set()
+            if key == 'storage_lvl1':
+                editable = {'shadow'}
+            if key in rebuilt:
+                require(art[key]['master']['size'] == [2048, 2048], 'native render ' + key)
             require(item.keys() == art[key].keys() and
                     all(item[k] == art[key][k] for k in item.keys() - editable), 'artwork ' + key)
         for name in ('js/main.js', 'js/config.js', 'js/assets.js'):
-            expected_file = original(name, ISO)
+            expected_file = original(name, PREVIOUS)
+            actual_file = (ROOT / name).read_bytes()
             if name == 'js/main.js':
-                # Pass the wall clock to the fog renderer. All simulation and save code
-                # must still match the original file byte for byte.
-                require(expected_file.count(b'r.draw(simLast);') == 1, 'render call site')
-                expected_file = expected_file.replace(b'r.draw(simLast);', b'r.draw(simLast, wallNow);')
-            require(expected_file == (ROOT / name).read_bytes(), name)
+                # Only the click helper and the ground selection pass can differ.
+                def omit_pick(data):
+                    return (data[:data.index(b'  function pickWorkerAt(')] +
+                            data[data.index(b'  function onWorkerClick('):])
+                selection = expected_file.index('  // Подсветка выбранного здания'.encode())
+                expected_file = expected_file[:selection] + expected_file[expected_file.index(b'  // ======', selection):]
+                expected_file = expected_file.replace(b'    drawSelection();\n', b'').replace(
+                    b'    r.draw(simLast, wallNow);', b'    r.selectedBuilding = selected;\n    r.draw(simLast, wallNow);')
+                expected_file, actual_file = omit_pick(expected_file), omit_pick(actual_file)
+            require(expected_file == actual_file, name)
         source = original('assets_data.js').decode()
         records = re.findall(r'"(\w+)"\s*:\s*"(data:image/[^"]+)"', source)
         unpack = list(csv.DictReader(original('assets/inventory.tsv', UNPACK).decode().splitlines(), delimiter='\t'))

@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1050" viewBox="0 0 1600 1050" role="img" aria-labelledby="title desc">
+<title id="title">Timber Empire projection study</title>
+<desc id="desc">Four normalized pairs of construction lines compared with the target half slope, followed by five logical footprint diagrams drawn to the same scale.</desc>
+<rect width="1600" height="1050" fill="#f8f8f3"/>
+<text x="54" y="52" fill="#08796b" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="start">TIMBER EMPIRE     /     TECHNICAL ART     /     b8c8652</text>
+<text x="54" y="117" fill="#173d3b" font-size="48" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="start">Which painted beams follow the grid?</text>
+<text x="54" y="163" fill="#506563" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">A beam along a grid axis rises or falls 50 screen pixels per 100 pixels of run. Moving its anchor preserves that slope.</text>
+<line x1="54" y1="192" x2="1546" y2="192" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<text x="54" y="237" fill="#08796b" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="start">01    CONSTRUCTION LINES</text>
+<line x1="919" y1="230" x2="961" y2="230" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<text x="976" y="237" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Grid</text>
+<line x1="1056" y1="230" x2="1098" y2="230" stroke="#08796b" stroke-width="4" stroke-linecap="round"/>
+<text x="1113" y="237" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Reference</text>
+<line x1="1245" y1="230" x2="1287" y2="230" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<text x="1302" y="237" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Timber baseline</text>
+<text x="235" y="294" fill="#173d3b" font-size="23" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">Porch</text>
+<text x="235" y="324" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">Supercell · 1470 × 734</text>
+<line x1="235" y1="454" x2="87" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="235" y1="454" x2="87" y2="379.43939393939394" stroke="#08796b" stroke-width="4" stroke-linecap="round"/>
+<circle cx="87" cy="379.43939393939394" r="5" fill="#08796b"/>
+<circle cx="235" cy="454" r="5" fill="#173d3b"/>
+<line x1="235" y1="454" x2="383" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="235" y1="454" x2="383" y2="380.7872340425532" stroke="#08796b" stroke-width="4" stroke-linecap="round"/>
+<circle cx="383" cy="380.7872340425532" r="5" fill="#08796b"/>
+<circle cx="235" cy="454" r="5" fill="#173d3b"/>
+<text x="143" y="501" fill="#08796b" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">+0.504</text>
+<text x="327" y="501" fill="#08796b" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">−0.495</text>
+<text x="235" y="538" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">Floor and return</text>
+<text x="611" y="294" fill="#173d3b" font-size="23" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">Forester’s hut</text>
+<text x="611" y="324" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">2 × 2 lot</text>
+<line x1="423" y1="267" x2="423" y2="551" stroke="#d5deda" stroke-width="1" stroke-linecap="round"/>
+<polygon points="611,454 463,380.0 463,407.75" fill="#f5dfcf" stroke="none" stroke-width="2"/>
+<line x1="611" y1="454" x2="463" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="611" y1="454" x2="463" y2="407.75" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<circle cx="463" cy="407.75" r="5" fill="#bb4b2d"/>
+<circle cx="611" cy="454" r="5" fill="#173d3b"/>
+<polygon points="611,454 759,380.0 759,388.3380281690141" fill="#f5dfcf" stroke="none" stroke-width="2"/>
+<line x1="611" y1="454" x2="759" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="611" y1="454" x2="759" y2="388.3380281690141" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<circle cx="759" cy="388.3380281690141" r="5" fill="#bb4b2d"/>
+<circle cx="611" cy="454" r="5" fill="#173d3b"/>
+<text x="519" y="501" fill="#bb4b2d" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">+0.312</text>
+<text x="703" y="501" fill="#bb4b2d" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">−0.444</text>
+<text x="611" y="538" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">Front sill and ridge</text>
+<text x="987" y="294" fill="#173d3b" font-size="23" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">Workers’ house</text>
+<text x="987" y="324" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">2 × 3 lot</text>
+<line x1="799" y1="267" x2="799" y2="551" stroke="#d5deda" stroke-width="1" stroke-linecap="round"/>
+<polygon points="987,454 839,380.0 839,410.3132530120482" fill="#f5dfcf" stroke="none" stroke-width="2"/>
+<line x1="987" y1="454" x2="839" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="987" y1="454" x2="839" y2="410.3132530120482" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<circle cx="839" cy="410.3132530120482" r="5" fill="#bb4b2d"/>
+<circle cx="987" cy="454" r="5" fill="#173d3b"/>
+<polygon points="987,454 1135,380.0 1135,398.0595238095238" fill="#f5dfcf" stroke="none" stroke-width="2"/>
+<line x1="987" y1="454" x2="1135" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="987" y1="454" x2="1135" y2="398.0595238095238" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<circle cx="1135" cy="398.0595238095238" r="5" fill="#bb4b2d"/>
+<circle cx="987" cy="454" r="5" fill="#173d3b"/>
+<text x="895" y="501" fill="#bb4b2d" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">+0.295</text>
+<text x="1079" y="501" fill="#bb4b2d" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">−0.378</text>
+<text x="987" y="538" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">End beam and long eave</text>
+<text x="1363" y="294" fill="#173d3b" font-size="23" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">Carpenter’s shed</text>
+<text x="1363" y="324" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">2 × 2 lot</text>
+<line x1="1175" y1="267" x2="1175" y2="551" stroke="#d5deda" stroke-width="1" stroke-linecap="round"/>
+<polygon points="1363,454 1215,380.0 1215,431.2307692307692" fill="#f5dfcf" stroke="none" stroke-width="2"/>
+<line x1="1363" y1="454" x2="1215" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="1363" y1="454" x2="1215" y2="431.2307692307692" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<circle cx="1215" cy="431.2307692307692" r="5" fill="#bb4b2d"/>
+<circle cx="1363" cy="454" r="5" fill="#173d3b"/>
+<polygon points="1363,454 1511,380.0 1511,409.69426751592357" fill="#f5dfcf" stroke="none" stroke-width="2"/>
+<line x1="1363" y1="454" x2="1511" y2="380.0" stroke="#7b9490" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6"/>
+<line x1="1363" y1="454" x2="1511" y2="409.69426751592357" stroke="#bb4b2d" stroke-width="4" stroke-linecap="round"/>
+<circle cx="1511" cy="409.69426751592357" r="5" fill="#bb4b2d"/>
+<circle cx="1363" cy="454" r="5" fill="#173d3b"/>
+<text x="1271" y="501" fill="#bb4b2d" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">+0.154</text>
+<text x="1455" y="501" fill="#bb4b2d" font-size="22" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">−0.299</text>
+<text x="1363" y="538" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">Crossbeam and eave</text>
+<text x="54" y="590" fill="#506563" font-size="19" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Segments share a starting point and horizontal run for comparison. They can occur on different parts of each sprite.</text>
+<line x1="54" y1="617" x2="1546" y2="617" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<text x="54" y="660" fill="#08796b" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="start">02    TIMBER GROUND PLANS</text>
+<text x="621" y="660" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">All plans share one scale</text>
+<circle cx="941" cy="653" r="6" fill="#bb4b2d"/>
+<text x="956" y="660" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Front B</text>
+<circle cx="1090" cy="653" r="6" fill="#173d3b"/>
+<text x="1105" y="660" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Center</text>
+<circle cx="1230" cy="653" r="7" fill="#08796b"/>
+<text x="1246" y="660" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">Workers’ threshold</text>
+<polygon points="153.0,754.0 207.0,781.0 153.0,808.0 99.0,781.0" fill="#dcebe7" stroke="none" stroke-width="2"/>
+<line x1="153.0" y1="754.0" x2="99.0" y2="781.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="207.0" y1="781.0" x2="153.0" y2="808.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="153.0" y1="754.0" x2="207.0" y2="781.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="99.0" y1="781.0" x2="153.0" y2="808.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="153" y1="781" x2="153.0" y2="808.0" stroke="#173d3b" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="4 5"/>
+<circle cx="153" cy="781" r="5" fill="#173d3b"/>
+<circle cx="153.0" cy="808.0" r="6" fill="#bb4b2d"/>
+<text x="153" y="909" fill="#173d3b" font-size="24" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">1 × 1</text>
+<text x="153" y="941" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">128 × 64 px</text>
+<polygon points="367.0,727.0 475.0,781.0 367.0,835.0 259.0,781.0" fill="#dcebe7" stroke="none" stroke-width="2"/>
+<line x1="367.0" y1="727.0" x2="259.0" y2="781.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="421.0" y1="754.0" x2="313.0" y2="808.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="475.0" y1="781.0" x2="367.0" y2="835.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="367.0" y1="727.0" x2="475.0" y2="781.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="313.0" y1="754.0" x2="421.0" y2="808.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="259.0" y1="781.0" x2="367.0" y2="835.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="367" y1="781" x2="367.0" y2="835.0" stroke="#173d3b" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="4 5"/>
+<circle cx="367" cy="781" r="5" fill="#173d3b"/>
+<circle cx="367.0" cy="835.0" r="6" fill="#bb4b2d"/>
+<text x="367" y="909" fill="#173d3b" font-size="24" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">2 × 2</text>
+<text x="367" y="941" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">256 × 128 px</text>
+<polygon points="674.0,713.5 782.0,767.5 620.0,848.5 512.0,794.5" fill="#dcebe7" stroke="none" stroke-width="2"/>
+<line x1="674.0" y1="713.5" x2="512.0" y2="794.5" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="728.0" y1="740.5" x2="566.0" y2="821.5" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="782.0" y1="767.5" x2="620.0" y2="848.5" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="674.0" y1="713.5" x2="782.0" y2="767.5" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="620.0" y1="740.5" x2="728.0" y2="794.5" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="566.0" y1="767.5" x2="674.0" y2="821.5" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="512.0" y1="794.5" x2="620.0" y2="848.5" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="647" y1="781" x2="620.0" y2="848.5" stroke="#173d3b" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="4 5"/>
+<circle cx="647" cy="781" r="5" fill="#173d3b"/>
+<circle cx="620.0" cy="848.5" r="6" fill="#bb4b2d"/>
+<circle cx="703.7" cy="806.65" r="9" fill="#fff"/>
+<circle cx="703.7" cy="806.65" r="6.5" fill="#08796b"/>
+<text x="647" y="909" fill="#173d3b" font-size="24" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">2 × 3</text>
+<text x="647" y="941" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">320 × 160 px</text>
+<polygon points="1000.0,700.0 1162.0,781.0 1000.0,862.0 838.0,781.0" fill="#dcebe7" stroke="none" stroke-width="2"/>
+<line x1="1000.0" y1="700.0" x2="838.0" y2="781.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1054.0" y1="727.0" x2="892.0" y2="808.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="1108.0" y1="754.0" x2="946.0" y2="835.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="1162.0" y1="781.0" x2="1000.0" y2="862.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1000.0" y1="700.0" x2="1162.0" y2="781.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="946.0" y1="727.0" x2="1108.0" y2="808.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="892.0" y1="754.0" x2="1054.0" y2="835.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="838.0" y1="781.0" x2="1000.0" y2="862.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1000" y1="781" x2="1000.0" y2="862.0" stroke="#173d3b" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="4 5"/>
+<circle cx="1000" cy="781" r="5" fill="#173d3b"/>
+<circle cx="1000.0" cy="862.0" r="6" fill="#bb4b2d"/>
+<text x="1000" y="909" fill="#173d3b" font-size="24" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">3 × 3</text>
+<text x="1000" y="941" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">384 × 192 px</text>
+<polygon points="1428.0,700.0 1536.0,754.0 1320.0,862.0 1212.0,808.0" fill="#dcebe7" stroke="none" stroke-width="2"/>
+<line x1="1428.0" y1="700.0" x2="1212.0" y2="808.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1482.0" y1="727.0" x2="1266.0" y2="835.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="1536.0" y1="754.0" x2="1320.0" y2="862.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1428.0" y1="700.0" x2="1536.0" y2="754.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1374.0" y1="727.0" x2="1482.0" y2="781.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="1320.0" y1="754.0" x2="1428.0" y2="808.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="1266.0" y1="781.0" x2="1374.0" y2="835.0" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<line x1="1212.0" y1="808.0" x2="1320.0" y2="862.0" stroke="#08796b" stroke-width="2" stroke-linecap="round"/>
+<line x1="1374" y1="781" x2="1320.0" y2="862.0" stroke="#173d3b" stroke-width="1.75" stroke-linecap="round" stroke-dasharray="4 5"/>
+<circle cx="1374" cy="781" r="5" fill="#173d3b"/>
+<circle cx="1320.0" cy="862.0" r="6" fill="#bb4b2d"/>
+<text x="1374" y="909" fill="#173d3b" font-size="24" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="middle">2 × 4</text>
+<text x="1374" y="941" fill="#506563" font-size="18" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="middle">384 × 192 px</text>
+<line x1="54" y1="972" x2="1546" y2="972" stroke="#7b9490" stroke-width="1" stroke-linecap="round"/>
+<text x="54" y="1017" fill="#506563" font-size="19" font-family="DejaVu Sans, sans-serif" font-weight="400" text-anchor="start">128 × 64 world px per cell    •    Full projected spans include setbacks. Roof edges may overhang.</text>
+<text x="1546" y="1017" fill="#08796b" font-size="17" font-family="DejaVu Sans, sans-serif" font-weight="700" text-anchor="end">Measured lines only</text>
+</svg>

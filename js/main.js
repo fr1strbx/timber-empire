@@ -1565,15 +1565,18 @@
   }
   function pickWorkerAt(sx, sy, sprite) {
     // Согласовано с drawWorkersOccluded. Рабочий за непрозрачным фасадом не перехватывает клик.
-    if (sprite?.obj === TE.OBJ.BUILDING) return null;
-    const tree = sprite && r.treeSpriteRect(sprite);
+    const building = sprite?.obj === TE.OBJ.BUILDING && sprite.building;
+    const tree = sprite && !building && r.treeSpriteRect(sprite);
     const { x: wx, y: wy } = r.screenToWorld(sx, sy);
     let best = null, bestD = 1e9;
     for (const w of r.workers) {
-      if (w.inHut || w.insideUid) continue;
+      if (w.inHut || w.insideUid || !fog.get(Math.floor(w.x), Math.floor(w.y))) continue;
+      if (building && r.behindBuilding(w, building)) continue;
       const p = r.toScreen(w.x, w.y);
       if (tree && tree.baseY > p.y + 0.5) continue;
       if (Math.abs(wx - p.x) > 22 || wy < p.y - 66 || wy > p.y + 10) continue;
+      // Over a wall, accept only the visible worker, not empty space around the pose.
+      if (building && !r.workerHit(w, wx, wy, simLast)) continue;
       const d = Math.hypot(wx - p.x, wy - (p.y - 30));
       if (d < bestD) { bestD = d; best = w; }
     }
@@ -2982,20 +2985,6 @@
     r.centerOn(b.x + b.w / 2, b.y + b.h / 2); r.clampCamera();
     selectBuilding(b);
   }
-  // Подсветка выбранного здания на карте (поверх кадра, рендер карты не меняется)
-  function drawSelection() {
-    if (!selected) return;
-    const ctx = canvas.getContext('2d'), z = r.cam.zoom, W = canvas.width, H = canvas.height;
-    const { x, y, w, h } = selected, { T, R, B, L } = r.footprint(x, y, w, h);
-    const pts = [T, R, B, L].map(p => [(p.x - r.cam.x) * z + W / 2, (p.y - r.cam.y) * z + H / 2]);
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 213, 106, 0.18)'; ctx.fill();
-    ctx.setLineDash([10, 6]); ctx.lineDashOffset = -performance.now() / 60;
-    ctx.lineWidth = 3; ctx.strokeStyle = '#ffd56a'; ctx.shadowColor = 'rgba(255, 200, 80, .9)'; ctx.shadowBlur = 8; ctx.stroke();
-    ctx.restore();
-  }
-
   // =====================================================================
   // ---- Верхняя полоса ресурсов (обновляется только при изменениях) ----
   // =====================================================================
@@ -4355,8 +4344,8 @@
       const z = r.cam.zoom + (zoom.target - r.cam.zoom) * 0.25;
       applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
     }
+    r.selectedBuilding = selected;
     r.draw(simLast, wallNow);   // рубка, пни, река — по часам симуляции, чтобы при ×10 картинка не отставала от расчёта
-    drawSelection();
     updateTutorArrow();
     updateZoomIndicator();
     renderHUD();

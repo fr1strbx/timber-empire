@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timber Empire · Ground reference</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#152823;color:#fdf5dd}header{padding:30px 4vw 22px}
+h1{font:normal 35px/1.1 Georgia,serif;margin:8px 0 12px}p{margin:5px 0;color:#c1d7c9}small{letter-spacing:.15em;color:#ffcd77}
+label{display:inline-block;margin:12px 14px 0 0}input{accent-color:#ffd484}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;padding:0 4vw 36px}
+figure{margin:0;background:#243f36;border-radius:7px;overflow:hidden}svg{display:block;width:100%;background:#566b47}
+figcaption{font-size:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}em{font:13px monospace;color:#ffdc94}
+body.clean .lines,body.noShade .shade,body.noBody .sprite{display:none}
+</style>
+<header>
+<small>TIMBER EMPIRE &nbsp; / &nbsp; WORLD ART</small>
+<h1>Ground reference</h1>
+<p>One scale across all panels. Each cell spans 128 × 64 world pixels. Gold marks the plot, orange the front anchor B. Cyan marks a foot, root or authored step.</p>
+<p>Compare the walls with the parallel white guides. Eaves may overhang. The first road shows the 1 × 1 plan. The older home alternatives appear last.</p>
+<label><input type="checkbox" checked data-off="clean"> Geometry</label>
+<label><input type="checkbox" checked data-off="noShade"> Shadow</label>
+<label><input type="checkbox" checked data-off="noBody"> Artwork</label>
+</header>
+<main></main>
+<script src="../../assets_data.js"></script>
+<script>
+const group=document.querySelector('main');
+const first=['road_dirt_10','tree_oak','worker2_carry_sw_0','house_forester_lvl2','house_workers_v2','steam_mill','rail_station'];
+const rest=Object.keys(ART_REGISTRATION).filter(k=>!first.includes(k)&&!ART_REGISTRATION[k].shadow);
+rest.sort((a,b)=>Number(/^house_(forester|workers)$/.test(a))-Number(/^house_(forester|workers)$/.test(b)));
+const pt=(x,y)=>[64*(x-y),32*(x+y)];
+const mark=([x,y],c)=>`<circle cx="${x}" cy="${y}" r="4.8" stroke="#143228" fill="${c}"/>`;
+const line=(p,q,color,width)=>`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${color}" stroke-width="${width}"/>`;
+for(const k of [...first,...rest]){
+  const a=ART_REGISTRATION[k]||{},[w,h]=a.plan||[1,1],S=64*(w+h);
+  const B=pt(w,h), foot=pt(.5,.5);
+  const dx=224-B[0]/2,dy=420-B[1],rim='#ffdb79';
+  let guides='',body='';
+  for(let x=0;x<=w;x++)guides+=line(pt(x,0),pt(x,h),rim,x===0||x===w?2.2:.7);
+  for(let y=0;y<=h;y++)guides+=line(pt(0,y),pt(w,y),rim,y===0||y===h?2.2:.7);
+  for (const offset of [64,128])for (const sign of [-1,1]){
+    guides+=line([B[0],B[1]-offset],[B[0]+sign*124,B[1]-offset-62],'#fffcde97',1.1);
+  }
+  guides+=mark(B,'#fa8629');
+  if(a.step)guides+=mark(pt(...a.step.at),'#65fff7');
+  if(!a.plan&&!k.startsWith('road'))guides+=mark(foot,'#65fff7');
+  const figure=document.createElement('figure');
+  figure.innerHTML=`<svg viewBox="0 0 448 456" role="img" aria-label="${k}"><g transform="translate(${dx} ${dy})"><g class="images"></g><g class="lines">${guides}</g></g></svg><figcaption>${k} <em>${w}×${h}</em></figcaption>`;
+  group.append(figure);
+  const img=new Image();
+  img.onload=()=>{
+    let width=S*a.scale,height=width*img.height/img.width, x=B[0]-width*a.ax,y=B[1]-height*a.ay;
+    if(a.width){width=a.width;height=width*img.height/img.width;x=-a.ax*width;y=32-a.ay*height}
+    if(k.startsWith('worker')){width=img.width/2;height=img.height/2;x=-42;y=32-83}
+    if(k.startsWith('road')){const s=128/(img.width-8);width=img.width*s;height=img.height*s;x=-width/2;y=-4*s}
+    const layer=(name,kind)=>`<image href="../../${ASSET_DATA[name]}" class="${kind}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
+    if(ASSET_DATA[k+'_shadow'])body+=layer(k+'_shadow','shade');
+    figure.querySelector('.images').innerHTML=body+layer(k,'sprite');
+  };
+  img.src='../../'+ASSET_DATA[k];
+}
+for(const e of document.querySelectorAll('input'))e.onchange=()=>document.body.classList.toggle(e.dataset.off,!e.checked);
+</script>
+</html>

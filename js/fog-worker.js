@@ -1,7 +1,7 @@
 // Same painter and original sprite seeds as the synchronous first frame.
 // Every request is a snapshot. Late replies cannot overwrite newer masks.
 self.TE = {};
-importScripts('rng.js?v=20261207-e2p2', 'environment.js?v=shore-depth-v1');
+importScripts('rng.js?v=20261207-e2p2', 'environment.js?v=world-cohesion-v4');
 // Pack large transparent caches in horizontal runs at their original scale.
 // Only worker-generated pixels are scanned, once per rebuild. Two texels of
 // overlap provide the neighbouring bilinear samples at a device-pixel seam.

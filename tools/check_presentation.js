@@ -71,6 +71,22 @@ module.exports = async function presentation(art) {
   const hut={type:'workers_hut',x:28,y:12,w:2,h:3,def:TE.BUILDINGS.workers_hut,uid:1};
   const shed={type:'storage',x:25,y:12,w:2,h:2,def:TE.BUILDINGS.storage,uid:2};
   map.buildings=[hut,shed];
+  // A threshold is a ground decal. Roads, visibility and hit cells stay
+  // authoritative. A missing link, rail or hint must never paint a trail.
+  const approach=(cell,visibility)=>{
+    const at=map.at, get=r.fog.get, draw=ctx.drawImage, keys=[];
+    try {
+      map.at=(x,y)=>x===30 && y===13 ? {x,y,obj:cell} : null;
+      r.fog.get=()=>visibility;
+      ctx.drawImage=image=>keys.push(image.teKey);
+      r.drawLanding(hut);
+    } finally {map.at=at; r.fog.get=get; ctx.drawImage=draw;}
+    return keys.join();
+  };
+  check(approach(TE.OBJ.ROAD_STONE,2)==='road_stone_10','paved step');
+  check(approach(TE.OBJ.ROAD_DIRT,2)==='road_dirt_10','dirt step');
+  check(!approach(TE.OBJ.ROAD_DIRT,1) && !approach(TE.OBJ.ROAD_RAIL,2) &&
+        !approach(TE.OBJ.ROAD_STONE,0) && !approach(TE.OBJ.TREE,2),'false approach');
   const near=walk(29.55,15.5,2,false);
   const face=r.buildingSpriteRect(hut);
   const alpha=pose(near,1.6,()=>ctx.drawImage(face.img,face.x,face.y,face.w,face.h));
@@ -92,7 +108,7 @@ module.exports = async function presentation(art) {
     check(v.teKey==='storage_lvl'+level && r.buildingShadow(b)?.teKey===v.teKey+'_shadow','upgrade');
     const calls=[],draw=ctx.drawImage;
     ctx.drawImage=function(im,...coords){calls.push([im,...coords]);};
-    try { r.drawGhostSilhouette(b,b.def);r.drawBuilding(b); } finally {ctx.drawImage=draw;}
+    try { r.drawGhostSilhouette(b,b.def);r.drawBuildingGround(b);r.drawBuilding(b); } finally {ctx.drawImage=draw;}
     check(calls.length>=3&&calls.slice(0,3).every(row=>row.slice(1).join()=== [rect.x,rect.y,rect.w,rect.h].join()),'ghost, shadow, art');
     check(!r.spriteHit(rect,{x:rect.x+1,y:rect.y+1})&&
       r.spriteHit(rect,{x:rect.x+rect.w*.5,y:rect.y+rect.h*.4}),'pick '+level);
