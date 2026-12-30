@@ -14,6 +14,17 @@ TE.Environment = class {
     }
     this.channel.closePath();
     this.strips = new Map();
+    this.reveals = [];
+    this.duration = 2200;
+    this.requestId = 0;
+    // Cache the original filaments at their maximum width on the local
+    // motion layer. Avoid filtering the full atlas for every curl at 60 Hz.
+    const strands = renderer.imgs.cloud_banks;
+    if (strands?.width) {
+      this.strands = this.surface(288,112);
+      this.strands.getContext('2d').drawImage(strands,0,strands.height/2,
+        strands.width,strands.height/2,0,0,288,112);
+    }
     this.clouds = Array.from({ length: 11 }, (_, i) => this.makePuff(i + 1));
   }
 
@@ -243,10 +254,10 @@ TE.Environment = class {
 
   // Trace only shared-region boundaries. Directed edges also handle holes,
   // islands and cells touching at a single vertex. No internal diamond seams.
-  outline(minimum) {
+  outline(minimum, state) {
     const r = this.r, { map, fog } = r, { W, H } = map;
     const edges = new Map(), path = new Path2D();
-    const included = (x, y) => map.at(x, y) && fog.get(x, y) >= minimum;
+    const included = (x, y) => map.at(x, y) && (state ? state[y*W+x] : fog.get(x, y)) >= minimum;
     const stride = W + 1;
     const add = (a, b) => {
       if (!edges.has(a)) edges.set(a, []);
@@ -540,21 +551,25 @@ TE.Environment = class {
     return {c,left,top,scale};
   }
 
-  contours() {
-    // Construction can increment fog.version without changing a single
-    // visibility state. In that case all optical layers are still valid.
+  paintFog(open, seen) {
+    const field = this.fogField(open,seen);
+    const rim = this.fogSkirt(field);
+    const back = this.fogVolume(field,false), front = this.fogVolume(field,true);
+    const origin = { left:field.left, top:field.top, w:field.w, h:field.h };
+    return { rim:{c:rim, left:origin.left, top:origin.top, scale:1/3}, back, front };
+  }
+
+  contours(defer = false) {
     const r = this.r, cached = r.fogLayer;
-    if (cached?.state && r.fog.state.every((v,i)=>v===cached.state[i])) return cached;
+    if (cached?.state && cached.sky.basis===cached.state &&
+        r.fog.state.every((v,i)=>v===cached.state[i])) return cached;
+    const state = r.fog.state.slice();
     const open = this.outline(2), seen = this.outline(1);
     const inverse = path => {
       const p = new Path2D();
       p.rect(-16384, -16384, 32768, 32768); p.addPath(path);
       return p;
     };
-    const field = this.fogField(open,seen);
-    const rim = this.fogSkirt(field);
-    const back = this.fogVolume(field,false), front = this.fogVolume(field,true);
-    const origin = { left:field.left, top:field.top, w:field.w, h:field.h };
     // Suppress work for fully hidden reaches without affecting reveal rules.
     const channel = Array.from({ length: r.map.W }, (_, x) => {
       const mid = Math.floor(TE.riverY(x + .5));
@@ -562,56 +577,351 @@ TE.Environment = class {
         if (r.map.at(a, b) && r.fog.get(a, b)) return true;
       return false;
     });
-    return { open, outside: inverse(open), hidden: inverse(seen), rim, origin, back, front, channel,
-      state: r.fog.state.slice() };
+    return { open, seen, outside:inverse(open), hidden:inverse(seen), channel,
+      state, hints:state.includes(1),
+      pendingHint:defer && state.some((v,i)=>v===1 && !cached.sky.basis[i]),
+      sky:defer ? cached.sky : { ...this.paintFog(open,seen), basis:state } };
   }
 
-  // Lift the old clouds only around changed terrain. A conventional
-  // source-over crossfade of two translucent skies darkens the entire map
-  // mid-reveal. Capture just this small departing bank once, without ground.
-  departingBank(previous, current) {
-    const { map, TW, TH } = this.r, points = [];
-    for (let i=0; i<current.state.length; i++) {
-      if (current.state[i] > previous.state[i])
-        points.push(this.r.toScreen(i%map.W+.5, Math.floor(i/map.W)+.5));
+  // Logical masks, camera and water culling change synchronously. Only the
+  // decorative cache can arrive later. Never restart the clock on a no-op.
+  updateFog(now) {
+    const r = this.r, previous = r.fogVer < 0 ? null : r.fogLayer;
+    r.fogVer = r.fog.version;
+    if (previous && r.fog.state.every((v,i)=>v===previous.state[i])) return;
+    const distance = r.D, next = r.buildFog(!!previous);
+    this.requestId++;
+    if (this.ready) this.releaseSky(this.ready.sky);
+    this.ready = null;
+    if (!previous) {
+      this.reveals = [];
+      this.weather = null;
+      if (!this.painter && !this.warming) {
+        this.warming = true;
+        const warm = ()=>{
+          const layer = r.fogLayer;
+          // A save may begin with the entire island visible. Replace that
+          // initial dense canvas with packed runs once the page is idle.
+          const large = layer.sky.rim.c.width*layer.sky.rim.c.height>1900000;
+          this.prepareSky(layer,large && layer.sky.basis===layer.state ? this.requestId : 0);
+        };
+        if (window.requestIdleCallback) requestIdleCallback(warm,{timeout:1200});
+        else setTimeout(warm,100);
+      }
+    } else {
+      const reveal = this.makeTransition(previous,next,distance,now);
+      if (reveal) {
+        this.reveals.push(reveal);
+        r.fadeT0 = now;
+      }
+      // A single AA edge joins the dissolving veil and its matching
+      // exterior colour. Only this event's 0/1 -> 2 cells can gain alpha.
+      // The rest of the pass is already opaque. Exclude *all* hints and
+      // other open cells, also when a later reward adds another delta.
+      for (const event of this.reveals) {
+        for (let i=0; i<next.state.length; i++) if (next.state[i]!==2) event.delta[i]=0;
+        const protectedCells = next.state.map((v,i)=>v===1 || (v===2 && !event.delta[i]) ? 2 : 0);
+        const pass = new Path2D();
+        pass.rect(-16384,-16384,32768,32768);
+        event.protection = this.outline(2,protectedCells);
+        pass.addPath(event.protection);
+        event.pass = pass;
+      }
+      this.prepareSky(next, this.requestId);
     }
+    r.fogLayer = next;
+  }
+
+  // The worker receives only a visibility bitmap, the projection and public
+  // pigments. The river is sampled at the exact abscissae of the 6px field.
+  async prepareSky(layer, id) {
+    const r = this.r;
+    const synchronous = () => {
+      if (id && id === this.requestId) this.ready = { id, sky:this.paintFog(layer.open,layer.seen) };
+    };
+    if (location.protocol === 'file:' || !window.Worker || !window.OffscreenCanvas ||
+        !window.createImageBitmap || this.noWorker) return synchronous();
+    try {
+      if (!this.painter) {
+        const worker = new Worker('js/fog-worker.js?v=fog-motion-v3');
+        worker.onmessage = ({data}) => {
+          if (data.strip) {
+            if (this.strips.has(data.x)) data.strip.c.close();
+            else this.strips.set(data.x,data.strip);
+            return;
+          }
+          this.busy = false;
+          if (this.queued) {
+            if (this.queued.id===this.requestId) this.queueSky(this.queued);
+            this.queued = null;
+          }
+          if (data.id === this.requestId) this.ready = data;
+          else this.releaseSky(data.sky);
+        };
+        worker.onerror = () => {
+          // Fall back to the same renderer if the browser cannot paint offscreen.
+          this.noWorker = true;
+          worker.terminate();
+          this.painter = null;
+          const current = r.fogLayer;
+          this.ready = { id:this.requestId, sky:this.paintFog(current.open,current.seen) };
+        };
+        this.painter = worker;
+        const { W,H } = r.map, { TW,TH,DEPTH } = r;
+        const river = Float64Array.from({length:(W+8)*TW},(_,i)=>TE.riverY(i/TW-4));
+        // A newly unmasked channel would otherwise pay for the first
+        // projection of its adjacent strip in the reveal frame. Warm only
+        // immediate neighbours with the same bed() function and assets.
+        const imgs = {}, warm = [], channel = layer.channel;
+        for (let x=0; x<W; x+=8) {
+          if (!channel.slice(x,x+8).some(Boolean) &&
+              channel.slice(Math.max(0,x-8),x+16).some(Boolean)) warm.push(x);
+        }
+        this.initialized = Promise.all(['grass2_13','river_bed','cloud_banks','bank_light','bank_dark'].map(async k=>{
+          if (r.imgs[k]?.width) imgs[k] = await createImageBitmap(r.imgs[k]);
+        })).then(()=>worker.postMessage({W,H,TW,TH,DEPTH,imgs,river,half:TE.RIVER_HALF,warm,axis:this.axis},
+          [...Object.values(imgs),river.buffer]));
+      }
+      await this.initialized;
+      if (id === this.requestId) this.queueSky({ id, state:layer.state });
+    } catch {
+      this.noWorker = true;
+      synchronous();
+    }
+  }
+
+  // Keep just the latest waiting job during a burst. Each departing bank
+  // still has its own timestamp, even when a paint request is superseded.
+  queueSky(job) {
+    if (this.busy) { this.queued = job; return; }
+    this.busy = true;
+    this.painter.postMessage(job);
+  }
+
+  releaseSky(sky) {
+    for (const c of [sky.rim.c, sky.back.c, sky.front.c]) c.close?.();
+  }
+
+  advanceFog(now) {
+    const current = this.r.fogLayer;
+    if (this.reveals.length) this.reveals = this.reveals.filter(e=>now-e.start<this.duration);
+    if (this.weather && now >= this.weather.end) this.weather = null;
+    if (!this.ready) return;
+    const { sky, id } = this.ready;
+    this.ready = null;
+    if (id !== this.requestId) return this.releaseSky(sky);
+    // Only the local *exterior colour* recedes here. It sits on an opaque
+    // floor, and cannot change the alpha of a hint or a gameplay cell.
+    this.weather = this.exterior(current,now);
+    sky.basis = current.state;
+    this.releaseSky(current.sky);
+    current.sky = sky;
+  }
+
+  ease(t) { return t<=0 ? 0 : t>=1 ? 1 : t*t*(3-2*t); }
+
+  changes(a,b,onlyOpen=false) {
+    const points = [], r = this.r, W = r.map.W;
+    for (let i=0; i<b.length; i++) if (a[i]!==b[i] && (!onlyOpen || b[i]===2)) {
+      const x = i%W, y = Math.floor(i/W);
+      points.push({i,x,y,p:r.toScreen(x+.5,y+.5)});
+    }
+    return points;
+  }
+
+  bounds(points,pad) {
+    const x = points.map(t=>t.p.x), y = points.map(t=>t.p.y);
+    const left = Math.min(...x)-pad, top = Math.min(...y)-pad;
+    return {left,top,w:Math.max(...x)-left+pad,h:Math.max(...y)-top+pad};
+  }
+
+  makeTransition(old,layer,distance,now) {
+    const points = this.changes(old.state,layer.state,true);
     if (!points.length) return null;
-    const x = points.map(p=>p.x), y = points.map(p=>p.y), scale = .25;
-    const left = Math.min(...x)-TW*1.5, top = Math.min(...y)-TH*2;
-    const c = this.surface((Math.max(...x)-left+TW*1.5)*scale, (Math.max(...y)-top+TH*2)*scale);
+    const r = this.r, delta = new Uint8Array(layer.state.length);
+    const {left,top,w,h} = this.bounds(points,200);
+    const scale = Math.min(1/3,Math.sqrt(840000/(w*h)));
+    const body = this.stamp(left,top,w,h,scale);
+    // Capture the actual prior atmosphere only. No scene pixels enter the
+    // transition, even on the second of two overlapping rewards.
+    this.drawFog(body.g,now,old,this.reveals);
+    const {D,W,P} = distance, at = (x,y)=>D[(y+P)*W+x+P] ?? 99;
+    const curls = [];
+    let far = 1, dx = 0, dy = 0;
+    for (const {i,x,y,p} of points) {
+      delta[i] = 2;
+      const a = at(x+1,y)-at(x-1,y), b = at(x,y+1)-at(x,y-1);
+      const angle = Math.atan2((a+b)*r.TH,(a-b)*r.TW);
+      dx += Math.cos(angle); dy += Math.sin(angle);
+      far = Math.max(far,at(x,y));
+      const rnd = TE.makeRng(TE.hash2(x,y,906)*4294967296);
+      if (rnd()>Math.min(.8,42/points.length)) continue;
+      const heading = angle+(rnd()-.5)*1.65, speed = 55+rnd()*113;
+      curls.push({ x:p.x, y:p.y, vx:Math.cos(heading)*speed, vy:Math.sin(heading)*speed,
+        alpha:.28+rnd()*.34, size:120+rnd()*160, phase:rnd()*.21,
+        im:this.clouds[Math.floor(rnd()*this.clouds.length)], strand:rnd() });
+    }
+    const base = Math.max(1,points.length);
+    const mask = ()=>this.travelMask(left,top,w,h,at,far);
+    return { start:now, delta,  body, mask, curls,
+      dx:dx/base, dy:dy/base, film:this.stamp(left,top,w,h,scale), w,h };
+  }
+
+  // Rank the mist by distance from the old frontier plus two octaves of
+  // world-space variation. Bake small alpha keyframes once. Playback blends
+  // neighbours continuously and never reads a pixel from the display.
+  travelMask(left,top,w,h,at,far) {
+    const r=this.r, cols=Math.ceil(w/10), rows=Math.ceil(h/10), steps=16;
+    const atlas=this.surface(cols,(rows+2)*(steps+1)), g=atlas.getContext('2d');
+    const picture=g.createImageData(atlas.width,atlas.height);
+    for (let j=0; j<rows; j++) for (let i=0; i<cols; i++) {
+      const x=left+(i+.5)*w/cols, y=top+(j+.5)*h/rows;
+      const u=x/r.TW+y/r.TH-.5, v=y/r.TH-x/r.TW-.5;
+      const a=Math.floor(u), b=Math.floor(v), du=u-a, dv=v-b;
+      const d=(1-dv)*((1-du)*at(a,b)+du*at(a+1,b))+dv*((1-du)*at(a,b+1)+du*at(a+1,b+1));
+      const wave=.68*TE.noise2(x/105,y/86,29)+.32*TE.noise2(x/41,y/42,144);
+      const onset=Math.max(0,Math.min(.51,.47*d/far+.35*(wave-.53)-.065));
+      // Fade the outer, colour-only skirt before reaching the local texture
+      // border. The whole newly open footprint has unit weight here.
+      const edge=this.ease(Math.min(x-left,left+w-x,y-top,top+h-y)/120);
+      const duration=Math.min(1-onset,.47+.20*wave);
+      for (let n=0; n<=steps; n++) {
+        const k=((rows+2)*n+j+1)*cols+i;
+        picture.data[4*k+3]=255*edge*(1-this.ease((n/steps-onset)/duration));
+      }
+    }
+    g.putImageData(picture,0,0);
+    const mix=this.surface(cols,rows);
+    return {atlas,cols,rows,steps,mix};
+  }
+
+  retreat(ctx,e,now) {
+    const p = (now-e.start)/this.duration;
+    if (p>=1 || p<0) return;
+    const {film,body,dx,dy,w,h} = e, {g,left,top} = film, q = this.ease(p);
+    const transform = ctx.getTransform();
+    if ((left+w)*transform.a+transform.e<0 || (top+h)*transform.d+transform.f<0 ||
+        left*transform.a+transform.e>=ctx.canvas.width || top*transform.d+transform.f>=ctx.canvas.height) return;
+    ctx.save(); ctx.clip(e.pass,'evenodd');
+
+    g.clearRect(left,top,w+1,h+1);
+    this.blit(g,body,dx*46*q,dy*46*q);
+    const veil = this.strands;
+    for (const a of e.curls) {
+      const f = this.ease((p-a.phase)/(1-a.phase));
+      if (!f) continue;
+      const x=a.x+a.vx*f, y=a.y+a.vy*f, s=a.size;
+      g.globalAlpha=a.alpha*Math.sin(f*Math.PI);
+      g.drawImage(a.im,x-s*.5,y-s*.38,s,s*.76);
+      if (veil?.width) {
+        const sw=veil.width/2, sh=veil.height;
+        g.globalAlpha*=.76;
+        g.drawImage(veil,a.strand<.5?0:sw,0,sw,sh,x-s*.68+a.vx*f*.4,y-s*.18,s*1.36,s*.44);
+      }
+    }
+    if (p>0) {
+      const mask = e.frames || (e.frames=e.mask());
+      const {atlas,cols,rows,steps,mix}=mask, m=mix.getContext('2d');
+      const u=p*steps, i=Math.floor(u);
+      m.globalCompositeOperation='copy'; m.globalAlpha=1-(u-i);
+      m.drawImage(atlas,0,i*(rows+2)+1,cols,rows,0,0,cols,rows);
+      m.globalCompositeOperation='lighter'; m.globalAlpha=u-i;
+      m.drawImage(atlas,0,(i+1)*(rows+2)+1,cols,rows,0,0,cols,rows);
+      g.globalCompositeOperation='destination-in'; g.globalAlpha=1;
+      g.drawImage(mix,left,top,w,h);
+      g.globalCompositeOperation='source-over';
+    }
+    // Reserve the AA and sampling footprint on the *new* side. Adjacent
+    // old and new cells are both state 2 and share no logical mask edge.
+    // Only the local veil is erased. Never erase the scene.
+    g.save();
+    g.globalCompositeOperation='destination-out'; g.globalAlpha=1;
+    g.lineWidth=20; g.lineJoin='round'; g.stroke(e.protection);
+    g.restore();
+    this.blit(ctx,film);
+    ctx.restore();
+  }
+
+  stamp(left,top,w,h,scale) {
+    const c = this.surface(Math.ceil(w*scale),Math.ceil(h*scale));
     const g = c.getContext('2d');
     g.setTransform(scale,0,0,scale,-left*scale,-top*scale);
-    for (const layer of [previous.back,previous.front])
-      g.drawImage(layer.c,layer.left,layer.top,layer.c.width/layer.scale,layer.c.height/layer.scale);
-    g.globalCompositeOperation='destination-in';
-    g.filter='blur(9px)';
-    g.beginPath();
-    for (const p of points) g.rect(p.x-TW*.73,p.y-TH,TW*1.46,TH*2);
-    g.fill();
-    return { c, left, top, scale };
+    return {c,g,left,top,scale};
   }
 
-  drawFog(ctx, now, current, previous, progress) {
-    const t = now/1000, ease = progress**2*(3-2*progress);
-    const {left,top,w,h} = current.origin;
-    // One stationary safety clip encloses all moving layers, including old
-    // clouds. Nothing ever punches a transparent hole in the game canvas.
-    ctx.save(); ctx.clip(current.outside,'evenodd');
-    ctx.save(); ctx.clip(current.hidden,'evenodd');
-    ctx.fillStyle = '#303c4a'; ctx.fillRect(-16384,-16384,32768,32768);
-    ctx.drawImage(current.rim,left,top,w,h);
-    ctx.restore();
-    ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
-    const draw = ({c,left,top,scale},x,y,opacity) => {
-      ctx.globalAlpha = opacity;
+  blit(ctx, {c,left,top,scale,runs}, x=0, y=0, opacity=1) {
+    ctx.globalAlpha = opacity;
+    if (!runs) {
       ctx.drawImage(c,left+x,top+y,c.width/scale,c.height/scale);
-    };
-    draw(current.back, Math.sin(.073*t)*7, Math.cos(.083*t)*3, 1);
-    draw(current.front, Math.sin(.112*t+1)*13, Math.cos(.105*t)*5, .9);
-    if (previous && previous !== current) {
-      if (previous.departing === undefined) previous.departing = this.departingBank(previous,current);
-      if (previous.departing) draw(previous.departing, 6*ease, -14*ease, .68*(1-ease));
+      return;
+    }
+    // Snap only the run boundaries, compensating in texture coordinates.
+    // The underlying artwork keeps its continuous, subpixel world position.
+    const {a,d,e,f} = ctx.getTransform(), sx=a/scale, sy=d/scale;
+    const bx=(left+x)*a+e, by=(top+y)*d+f;
+    ctx.save(); ctx.resetTransform();
+    for (const r of runs) {
+      const u=bx+r.x*sx, v=by+r.y*sy, px=Math.round(u), py=Math.round(v);
+      const w=Math.round(u+r.w*sx)-px, h=Math.round(v+r.h*sy)-py;
+      if (px+w<=0 || px>=ctx.canvas.width || py+h<=0 || py>=ctx.canvas.height) continue;
+      ctx.drawImage(c,r.u+(px-u)/sx,r.v+(py-v)/sy,w/sx,h/sy,px,py,w,h);
     }
     ctx.restore();
+  }
+
+  drift(ctx,sky,now,cap=1) {
+    const t = now/1000;
+    this.blit(ctx,sky.back, Math.sin(.073*t)*7, Math.cos(.083*t)*3, cap);
+    this.blit(ctx,sky.front, Math.sin(.112*t+1)*13, Math.cos(.105*t)*5, .9*cap);
+  }
+
+  concealed(ctx,layer,now,hints=false) {
+    const {sky} = layer;
+    ctx.globalAlpha = 1;
+    if (hints) { ctx.save(); ctx.clip(layer.hidden,'evenodd'); }
+    ctx.fillStyle = '#303c4a'; ctx.fillRect(-16384,-16384,32768,32768);
+    this.blit(ctx,sky.rim);
+    if (hints) ctx.restore();
+    ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
+    this.drift(ctx,sky,now);
+    if (this.weather && now<this.weather.end) {
+      const e = this.weather;
+      const t = this.ease((now-e.start)/(e.end-e.start));
+      if (hints) { ctx.save(); ctx.clip(layer.hidden,'evenodd'); }
+      this.blit(ctx,e,1.6*t,-.8*t,1-t);
+      if (hints) ctx.restore();
+    }
+  }
+
+  exterior(layer,now) {
+    const points = this.changes(layer.sky.basis,layer.state);
+    if (!points.length) return null;
+    // The furthest centre is 841 world pixels from a changed tile. Include
+    // its largest lobe and drift, but leave the rest of the map untouched.
+    const {left,top,w,h} = this.bounds(points,1180);
+    const patch = this.stamp(left,top,w,h,Math.min(.2,Math.sqrt(980000/(w*h))));
+    this.concealed(patch.g,layer,now);
+    patch.start = now;
+    patch.end = now+1350;
+    return patch;
+  }
+
+  drawFog(ctx, now, layer, reveals=[]) {
+    // First cover hidden land with a permanent, fully opaque floor.
+    // Current.open and all hints are outside that floor. Suppress stale
+    // opaque art only for newly hinted cells until their own sky arrives.
+    const pending = layer.pendingHint && layer.sky.basis!==layer.state;
+    const shared = layer.hints && !pending;
+    ctx.save(); ctx.clip(shared ? layer.outside : layer.hidden,'evenodd');
+    this.concealed(ctx,layer,now,shared);
+    ctx.restore();
+    if (pending) {
+      ctx.save(); ctx.clip(layer.seen,'evenodd'); ctx.clip(layer.outside,'evenodd');
+      ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
+      this.drift(ctx,layer.sky,now,.68);
+      ctx.restore();
+    }
+    // Over state zero this changes only the colour of the sealed sky.
+    for (const event of reveals || []) this.retreat(ctx,event,now);
   }
 };

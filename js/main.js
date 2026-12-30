@@ -4355,7 +4355,7 @@
       const z = r.cam.zoom + (zoom.target - r.cam.zoom) * 0.25;
       applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
     }
-    r.draw(simLast);   // рубка, пни, река — по часам симуляции, чтобы при ×10 картинка не отставала от расчёта
+    r.draw(simLast, wallNow);   // рубка, пни, река — по часам симуляции, чтобы при ×10 картинка не отставала от расчёта
     drawSelection();
     updateTutorArrow();
     updateZoomIndicator();

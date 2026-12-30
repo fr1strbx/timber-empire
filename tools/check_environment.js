@@ -28,11 +28,21 @@ async function check() {
   const c = document.createElement('canvas'), ctx = c.getContext('2d', {willReadFrequently:true});
   const pixels = [0,0,0], bad = [0,0,0], range = [255,0], seen = new Set();
   let frames = 0, first = null;
-  function sample(layer, prev, elapsed, x, y, z, width, height) {
+  const epoch=12000;
+  function sample(layer, events, elapsed, x, y, z, width, height) {
+    const active = (events||[]).filter(e=>epoch+elapsed>=e.start && epoch+elapsed<env.duration+e.start);
+    const time = events ? epoch+elapsed : 17321+frames*991;
+    let deltaPixels=0, veil=0;
     const cam = r.toScreen(x,y);
     c.width = width; c.height = height;
     ctx.setTransform(z,0,0,z,width/2-cam.x*z,height/2-cam.y*z);
-    env.drawFog(ctx, 17321 + frames * 991, layer, prev, elapsed / 1800);
+    let reference;
+    if (active.length && layer.hints) {
+      env.drawFog(ctx,time,layer);
+      reference=ctx.getImageData(0,0,width,height).data;
+      ctx.save();ctx.resetTransform();ctx.clearRect(0,0,width,height);ctx.restore();
+    }
+    env.drawFog(ctx,time,layer,active);
     const data = ctx.getImageData(0,0,width,height).data, { W,H } = map;
     // Test the whole interior, including all internal shared edges. Reject a
     // sample only if its pixel square intersects a DIFFERENT visibility region.
@@ -51,11 +61,18 @@ async function check() {
       const alpha = data[4*(py*width+px)+3];
       pixels[state]++; if (state===2) seen.add(a+b*W);
       if (state===1) { range[0]=Math.min(range[0],alpha); range[1]=Math.max(range[1],alpha); }
-      if ((state===2 && alpha!==0) || (state===0 && alpha!==255) || (state===1 && alpha===255)) {
+      // During a reveal only the actual gain of open cells may carry
+      // transient alpha. Settled and reset snapshots always have zero.
+      const gained=state===2 && active.some(e=>e.delta[a+b*W]);
+      if (gained) { deltaPixels++; veil+=alpha; }
+      const hintChanged = state===1 && reference && reference[4*(py*width+px)+3]!==alpha;
+      if ((state===2 && !gained && alpha!==0) || (state===0 && alpha!==255) ||
+          (state===1 && (hintChanged || !alpha || alpha===255))) {
         bad[state]++; first ??= {frames,px,py,i,j,z,state,alpha};
       }
     }
     frames++;
+    return deltaPixels ? +(veil/deltaPixels).toFixed(2) : 0;
   }
   const snap = () => JSON.stringify([map.tiles.map(t=>[t.terrain,t.obj]),bridge,fog.owned,fog.state,
     TE.canPlaceBuilding(map,fog,'water_mill',30,19)]);
@@ -68,13 +85,13 @@ async function check() {
   const milestones = [];
   // Check the whole reveal at one fixed camera as well as during zoom. Count
   // every unambiguous pixel, including newly open and still hidden ground.
-  function checkpoints(layer, prior, x, y) {
-    for (const ms of [0,450,900,1350,1800]) {
+  function checkpoints(layer, events, x, y) {
+    for (const ms of [0,396,450,550,900,1100,1350,1650,1800,2200]) {
       const before = pixels.slice();
-      sample(layer,prior,ms,x,y,.6,963,548);
+      const mean=sample(layer,events,ms,x,y,.6,963,548);
       const tested = pixels.map((n,i)=>n-before[i]);
       expect(tested.every(Boolean), 'missing visibility class at '+ms);
-      milestones.push({ms,tested});
+      milestones.push({ms,tested,mean});
     }
   }
   function checkDrift(layer) {
@@ -101,14 +118,57 @@ async function check() {
   expect(cached && env.contours()===cached, 'identical visibility rebuilt');
   const start = zone(32,18);
   const drift = checkDrift(start);
-  expect(fog.reveal(TE.QUESTS[0].reveal)>0, 'quest reveal');
-  const reward = zone(36,16);
-  checkpoints(reward,start,36,16);
-  expect(reward.state.some((v,i)=>v===2 && start.state[i]!==2),'newly open chunk');
-  for (let i=0;i<=108;i++)
-    sample(reward,start,i*1800/108,36+Math.sin(i*.035),16,.48+i*.005,507,315);
+  const waitForSky = async () => {
+    for (let i=0; !env.ready && i<1000; i++) await new Promise(done=>setTimeout(done,10));
+    expect(env.ready && !env.noWorker,'worker did not deliver the current sky');
+  };
+  expect(fog.reveal(TE.QUESTS[0].reveal)>0,'quest reveal');
+  r.draw(epoch);
+  const reward = r.fogLayer, firstEvent = env.reveals[0];
+  expect(firstEvent.start===epoch && reward.state.some((v,i)=>v===2 && start.state[i]!==2),'new chunk');
+  sample(reward,env.reveals,0,36,16,.6,965,541);
+  await waitForSky(); r.draw(epoch+210);
+  const instant = () => {
+    sample(r.fogLayer,env.reveals,450,36,16,1,708,423);
+    return c.toDataURL();
+  };
+  // The presentation clock, unlike the simulation, also stays at 1x in fast-forward.
+  r.draw(epoch+4500,epoch+450);
+  expect(env.reveals[0]===firstEvent,'simulation clock accelerated fog');
+  const before = instant(), bytes = fog.state.slice(), cell=map.at(32,17), obj=cell.obj;
+  expect(TE.canPlaceBuilding(map,fog,'road',32,17).ok,'dirt road lot');
+  TE.placeBuilding(map,'road',32,17); fog.recompute();
+  r.draw(epoch+450);
+  expect(bytes.every((v,i)=>v===fog.state[i]) && reward===r.fogLayer &&
+    firstEvent===env.reveals[0] && r.fadeT0===epoch && before===instant(),'road restarted retreat');
+  expect(!fog.reveal(TE.QUESTS[0].reveal),'duplicate reward');
+  cell.obj=obj;
+  checkpoints(reward,env.reveals,36,16);
+  const values=milestones.map(v=>v.mean);
+  expect(values[0]>120 && values[4]>15 && values[4]<values[0] && !values.at(-1),'veil did not dissolve');
+  for (let i=0;i<=132;i++)
+    sample(reward,env.reveals,i*2200/132,36+Math.sin(i*.035),16,.3+1.3*i/132,507,315);
+  // Second event begins before the first has finished. Neither event may
+  // borrow cells from the other or replace the first event's clock.
+  expect(fog.reveal([[10,3],[10,4]])===2,'overlap reward');
+  r.draw(epoch+900);
+  expect(env.reveals.length===2 && env.reveals[0]===firstEvent &&
+    env.reveals[1].start===epoch+900 && firstEvent.start===epoch,'overlap clock');
+  expect(env.reveals[1].delta.every((v,i)=>!v||!firstEvent.delta[i]),'overlapping delta');
+  sample(r.fogLayer,env.reveals,900,38,16,1.6,787,445);
+  await waitForSky(); r.draw(epoch+1100);
+  for (let t=1100;t<=3100;t+=50) {
+    env.advanceFog(epoch+t);
+    sample(r.fogLayer,env.reveals,t,39,16,.6,600,383);
+    if (t===2200) expect(env.reveals.length===1,'wrong event retired');
+  }
+  expect(!env.reveals.length,'unreleased veil');
   fog.owned.fill(1); fog.recompute();
-  const all = zone(33,22);
+  r.draw(epoch+4000);
+  sample(r.fogLayer,env.reveals,4000,24,24,.3,964,557);
+  await waitForSky(); r.draw(epoch+6200);
+  expect(!env.reveals.length && r.fogLayer.sky.basis===r.fogLayer.state,'full-open settlement');
+  const all=zone(33,22);
   sample(all,null,1800,24,24,.3,1890,958);
   expect(seen.size===map.tiles.length, 'map coverage');
   // Pixel test at a bend. Drive the supplied simulation clock, including
@@ -160,12 +220,18 @@ async function check() {
   expect(mill.ok && mill.nearRapids && cfg.rapidsBonus===.2,'water mill');
   TE.placeBuilding(map,'water_mill',30,19,mill.nearRapids);
   fog.owned.fill(0); fog.reveal([[7,3],[7,4],[8,5]]);
+  // Reset bypasses the transition and starts with an immediately final sky.
+  r.fogVer=-1; r.draw(epoch+7000);
   const beforeRoad = zone(34,18);
   for(let x=27;x<38;x++) TE.placeBuilding(map,x>33?'stone_road':'road',x,18);
   fog.recompute();
+  r.draw(epoch+7100);
+  expect(!env.reveals.length && r.fogLayer.pendingHint,'hint-only change acquired a veil');
+  sample(r.fogLayer,[],7100,34,18,.6,963,548);
+  await waitForSky(); r.draw(epoch+7300);
   const afterRoad = zone(34,18);
   expect(afterRoad.state.some((v,i)=>v===1 && beforeRoad.state[i]===0),'stone road hints');
-  checkpoints(afterRoad,beforeRoad,34,18);
+  checkpoints(afterRoad,[],34,18);
   // A corner, an enclosed hole and two separate islands with a tall building.
   for (const [chunks,x,y] of [
     [[[2,2],[2,3],[2,4],[3,2],[3,4],[4,2],[4,3],[4,4]],14,14],
@@ -179,6 +245,24 @@ async function check() {
     fog.owned.fill(0); fog.reveal(chunks); zone(x,y);
   }
   fog.owned.set(original); fog.recompute();
+  // A rapid burst before the worker can reply. Only the last sky may
+  // install, but all three delta clocks must remain alive until expiry.
+  r.fogVer=-1; r.draw(epoch);
+  for (const [i,chunks] of [TE.QUESTS[0].reveal,[[10,3],[10,4]],[[11,4],[11,5],[11,6]]].entries()) {
+    expect(fog.reveal(chunks)>0,'river reveal');
+    r.draw(epoch+i*75);
+    sample(r.fogLayer,env.reveals,i*75,42,21,.6,946,525);
+  }
+  await waitForSky(); r.draw(epoch+450);
+  expect(env.reveals.length===3 && r.fogLayer.sky.basis===r.fogLayer.state,'stale sky');
+  for(const t of [450,900,1350,1800,2200,2350]) {
+    r.draw(epoch+t);
+    sample(r.fogLayer,env.reveals,t,46.3,22.2,1.6,870,525);
+  }
+  expect(!env.reveals.length,'river fade unsettled');
+  fog.owned.set(original); fog.recompute();
+  r.fogVer=-1; r.draw(epoch+3000);
+  expect(!env.reveals.length && !env.weather,'reset retained a previous sky');
   // Verify real and fallback crossing frames, including both approach thresholds.
   const deck = r.imgs.crossing_deck, old = r.imgs.bridge_wood;
   const p = r.toScreen(34, (bridge.y0+bridge.y1)/2);
@@ -201,7 +285,7 @@ async function check() {
       }
     }
   } finally { r.ctx=dest; r.imgs.crossing_deck=deck; r.imgs.bridge_wood=old; }
-  return { decoded:imgs.length, motion, drift, milestones, frames, pixels, bad, first, hintAlpha:range, cells:seen.size };
+  return { roadAt450:true, overlap:true, decoded:imgs.length, motion, drift, milestones, frames, pixels, bad, first, hintAlpha:range, cells:seen.size };
 }
 
 (async()=>{

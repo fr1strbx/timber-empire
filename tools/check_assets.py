@@ -133,7 +133,13 @@ def main():
         require((ROOT / 'assets/inventory.tsv').read_bytes().startswith(original('assets/inventory.tsv', ISO)),
                 'modified pre-existing asset inventory')
         for name in ('js/main.js', 'js/config.js', 'js/assets.js', 'art/manifest.json'):
-            require(original(name, ISO) == (ROOT / name).read_bytes(), name)
+            expected_file = original(name, ISO)
+            if name == 'js/main.js':
+                # Pass the wall clock to the fog renderer. All simulation and save code
+                # must still match the original file byte for byte.
+                require(expected_file.count(b'r.draw(simLast);') == 1, 'render call site')
+                expected_file = expected_file.replace(b'r.draw(simLast);', b'r.draw(simLast, wallNow);')
+            require(expected_file == (ROOT / name).read_bytes(), name)
         source = original('assets_data.js').decode()
         records = re.findall(r'"(\w+)"\s*:\s*"(data:image/[^"]+)"', source)
         unpack = list(csv.DictReader(original('assets/inventory.tsv', UNPACK).decode().splitlines(), delimiter='\t'))

@@ -80,13 +80,50 @@ TE.Renderer = class {
       if (this.D && this.distAt(t.x, t.y) > this.BAND + 1 && !this.fog.get(t.x, t.y)) continue;
       ctx.drawImage(set[this.g2keys[i]], p.x - TW / 2 - dx, p.y - dx, dw, dh); }
     ctx.restore(); }
-  fogDistance(P) { const { map, fog } = this, W = map.W + P * 2, H = map.H + P * 2, D = new Float32Array(W * H).fill(99), edge = [];
-    const own = (x, y) => { const t = map.at(x, y); if (!t) return false; return fog.get(x, y) === 2; };
-    for (let y = 0; y < map.H; y++) for (let x = 0; x < map.W; x++) if (own(x, y) && (!own(x + 1, y) || !own(x - 1, y) || !own(x, y + 1) || !own(x, y - 1))) edge.push([x + .5, y + .5]);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const mx = x - P, my = y - P; if (own(mx, my)) { D[y * W + x] = 0; continue; }
-      let m = 99; for (const [ex, ey] of edge) { const d = Math.hypot(mx + .5 - ex, my + .5 - ey); if (d < m) m = d; } D[y * W + x] = m; }
-    return { D, W, H, P }; }
-  buildFog() {
+  // Exact distance to the nearest open centre. Minimise along rows first,
+  // then columns. This yields the same Float32 field as scanning every edge.
+  fogDistance(P) {
+    const { map, fog } = this, W = map.W + 2*P, H = map.H + 2*P;
+    const D = new Float32Array(W*H), rows = new Uint16Array(W*H).fill(99*99);
+    for (let y=P; y<H-P; y++) {
+      let dx = 99;
+      for (let x=0; x<W; x++) {
+        dx = x>=P && x<W-P && fog.get(x-P,y-P)===2 ? 0 : Math.min(99,dx+1);
+        rows[y*W+x] = dx*dx;
+      }
+      dx = 99;
+      for (let x=W-1; x>=0; x--) {
+        const i = y*W+x;
+        dx = rows[i] ? Math.min(99,dx+1) : 0;
+        rows[i] = Math.min(rows[i],dx*dx);
+      }
+    }
+    // Lower envelope of the squared-distance parabolas for each column.
+    const row = new Int16Array(H), begins = new Float64Array(H);
+    for (let x=0; x<W; x++) {
+      let last = -1;
+      for (let j=P; j<H-P; j++) {
+        const value = rows[j*W+x];
+        if (value===99*99) continue;
+        let cut = -Infinity;
+        while (last>=0) {
+          const k = row[last];
+          cut = (value+j*j-rows[k*W+x]-k*k)/(2*(j-k));
+          if (cut>begins[last]) break;
+          last--;
+        }
+        row[++last] = j;
+        begins[last] = cut;
+      }
+      for (let y=0, i=0; y<H; y++) {
+        while (i<last && begins[i+1]<=y) i++;
+        const k = row[i];
+        D[y*W+x] = last<0 ? 99 : Math.sqrt(rows[k*W+x]+(k-y)**2);
+      }
+    }
+    return { D, W, H, P };
+  }
+  buildFog(defer) {
     // Keep the original distance field and camera limits independent of the optical contour.
     const { D, W, H, P } = this.fogDistance(12);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -97,7 +134,7 @@ TE.Renderer = class {
       y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
     }
     this.D = { D, W, P }; this.camBounds = { x0, x1, y0, y1 };
-    return this.env.contours();
+    return this.env.contours(defer);
   }
   distAt(x, y) { const o = this.D; return o ? o.D[(y + o.P) * o.W + x + o.P] : 0; }
   clampCamera() { const b = this.camBounds; if (!b) return;
@@ -107,13 +144,13 @@ TE.Renderer = class {
   screenToWorld(px, py) { const z = this.cam.zoom; return { x: (px - this.canvas.width / 2) / z + this.cam.x, y: (py - this.canvas.height / 2) / z + this.cam.y }; }
   drawLayer(c) { this.ctx.drawImage(c, -this.ox, -this.oy, c.width / this.S, c.height / this.S); }
 
-  draw(now) {
+  draw(now, fogNow = now) {
     const { ctx, canvas, map, fog, TW, TH } = this, O = TE.OBJ, z = this.cam.zoom;
     ctx.setTransform(1, 0, 0, 1, 0, 0); const bg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 100, canvas.width / 2, canvas.height / 2, canvas.width);
     bg.addColorStop(0, '#3b4552'); bg.addColorStop(1, '#232a33'); ctx.fillStyle = bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(z, 0, 0, z, canvas.width / 2 - this.cam.x * z, canvas.height / 2 - this.cam.y * z);
-    if (this.fogVer !== fog.version) { this.prevFog = this.fogVer < 0 ? null : this.fogLayer; this.fogLayer = this.buildFog(); this.fogVer = fog.version; this.fadeT0 = now; }
-    const fadeK = this.prevFog ? Math.min(1, (now - this.fadeT0) / 1800) : 1; if (fadeK >= 1) this.prevFog = null;
+    if (this.fogVer !== fog.version) this.env.updateFog(fogNow);
+    this.env.advanceFog(fogNow);
 
     this.drawLayer(this.groundLayer);
     if (this.grassV2) this.drawGrassV2();
@@ -138,7 +175,7 @@ TE.Renderer = class {
 
     // Finish ground visibility before drawing the silhouettes of visible objects.
     this.env.crossing(map.bridge, now);
-    this.env.drawFog(ctx, now, this.fogLayer, this.prevFog, fadeK);
+    this.env.drawFog(ctx, fogNow, this.fogLayer, this.env.reveals);
 
     // 3) Видимые объекты. Точка переднего угла может быть за краем экрана, пока крыша ещё видна.
     this._badges = [];
