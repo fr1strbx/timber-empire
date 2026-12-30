@@ -28,12 +28,37 @@ TE.soundscape = (() => {
     }, 0);
   }, true);
 
-  function point(r, x, y) {
+  function smooth(n) {
+    n = Math.max(0, Math.min(1,n));
+    return n*n*(3-2*n);
+  }
+  function listener(r) {
+    const {x,y} = r.cam;
+    return {x:x/r.TW+y/r.TH, y:y/r.TH-x/r.TW};
+  }
+  // Ground distances are in grid units. Project only for viewport falloff
+  // and pan. This keeps a large monitor from making far-away sources loud.
+  function point(r, x, y, ear, radius = 8) {
+    const d = Math.hypot(x-ear.x,y-ear.y);
+    if (d >= radius) return null;
     const p = r.toScreen(x, y), c = r.cam;
     const u = 2 * (p.x - c.x) * c.zoom / r.canvas.width;
     const v = 2 * (p.y - c.y) * c.zoom / r.canvas.height;
     if (!(Math.abs(u) < 1 && Math.abs(v) < 1)) return null;
-    return {pan:reduced?.matches ? 0 : u * .65, level:Math.min(1, c.zoom) * (1 - u*u) * (1 - v*v)};
+    const edge = 1-smooth((Math.max(Math.abs(u),Math.abs(v))-.64)/.36);
+    return {pan:reduced?.matches ? 0 : u*.42, level:(1-smooth(d/radius))*edge};
+  }
+  function physical(r, x, y, base) {
+    if (r.fog.get(Math.floor(x),Math.floor(y)) !== 2) return null;
+    const p = point(r,x,y,listener(r));
+    if (p) p.level *= base*(.025+.975*smooth((r.cam.zoom-.3)/1.3));
+    return p;
+  }
+  function worldCue(key,r,x,y,base) {
+    // Track the impact point rather than a worker who may have left the site.
+    const follow = () => physical(r,x,y,base);
+    const p = follow();
+    return !!p && p.level > .001 && audio.cue(key,p.level,p.pan,follow);
   }
 
   function reply(key, r, b) {
@@ -41,34 +66,85 @@ TE.soundscape = (() => {
     const now = performance.now();
     if (key === 'deny' && now - lastInteraction > 350) return;
     if (key === 'quest' && now - lastFeedback < 220) return;
-    if (b) {
-      if (r.fog.get(b.x,b.y) !== 2) return;
-      const p = point(r,b.x+b.w/2,b.y+b.h/2);
-      if (!p) return;
-      audio.cue(key,.60*p.level,p.pan);
+    if (key === 'build' || key === 'upgrade' || key === 'reward') {
+      if (b) worldCue(key,r,b.x+b.w/2,b.y+b.h/2,key === 'reward' ? .62 : .60);
     } else {
-      audio.cue(key,key === 'deny' ? .39 : key === 'quest' ? .40 : .62);
+      audio.cue(key,key === 'deny' ? .39 : .40);
     }
     lastFeedback = now;
   }
 
-  function landscape(r) {
-    // Centre samples of actual water tiles, including the water under the
-    // bridge. The hint strip cannot disclose the location of resources.
-    const {cam,canvas,map,fog} = r;
-    const dx = 2 * cam.zoom / canvas.width, dy = 2 * cam.zoom / canvas.height;
-    let river = 0, trees = 0, open = 0;
-    for (const t of map.tiles) {
-      if (fog.get(t.x,t.y) !== 2) continue;
-      const u = ((t.x - t.y)*r.TW/2 - cam.x)*dx;
-      const v = ((t.x + t.y + 1)*r.TH/2 - cam.y)*dy;
-      if (Math.abs(u) >= 1 || Math.abs(v) >= 1) continue;
-      const w = (1-u*u)*(1-v*v);
-      open = Math.max(open,w);
-      if (t.terrain === TE.TERRAIN.WATER) river = Math.max(river,w);
-      if (t.obj === TE.OBJ.TREE || t.obj === TE.OBJ.RARE_TREE) trees = Math.max(trees,w);
+  // Each 1/4-cell segment in Renderer.river lies within a single column.
+  // Intersect the *whole* channel strip with open rows, not tile centres.
+  // Work in grid space so a narrow open sliver is valid on either bank.
+  const channels = new WeakMap();
+  function channel(r) {
+    const old = channels.get(r);
+    if (old && old.version === r.fog.version && old.river === r.river && old.fog === r.fog) return old.polys;
+    const polys = [], half = TE.RIVER_HALF;
+    function clip(poly, y, sign) {
+      const out = [];
+      let a = poly[poly.length-1];
+      for (const b of poly) {
+        const inside = sign*(b.y-y) >= 0;
+        if ((sign*(a.y-y) >= 0) !== inside)
+          out.push({x:a.x+(b.x-a.x)*(y-a.y)/(b.y-a.y),y});
+        if (inside) out.push(b);
+        a = b;
+      }
+      return out;
     }
-    audio.scene({forest:.21*open + .16*trees, river:.38*river*Math.min(1,cam.zoom)});
+    for (let i=1; i<r.river.length; i++) {
+      const a=r.river[i-1], b=r.river[i];
+      if (a.x<0 || b.x>r.map.W) continue;
+      const slab=[{x:a.x,y:a.y-half},{x:b.x,y:b.y-half},{x:b.x,y:b.y+half},{x:a.x,y:a.y+half}];
+      const min=Math.max(0,Math.floor(Math.min(a.y,b.y)-half));
+      const end=Math.min(r.map.H,Math.ceil(Math.max(a.y,b.y)+half));
+      for (let row=min; row<end; row++) {
+        if (r.fog.get(Math.floor(a.x),row)!==2) continue;
+        const poly=clip(clip(slab,row,1),row+1,-1);
+        if (poly.length>=3) polys.push(poly);
+      }
+    }
+    channels.set(r,{polys,version:r.fog.version,river:r.river,fog:r.fog});
+    return polys;
+  }
+  function riverLevel(r,ear) {
+    const focus = smooth((r.cam.zoom-.48)/1.12);
+    if (!focus) return 0;
+    let strongest=0;
+    for (const poly of channel(r)) {
+      if (Math.abs(poly[0].x-ear.x)>7.25) continue;
+      let inside=true, a=poly[poly.length-1];
+      for (const b of poly) {
+        const dx=b.x-a.x, dy=b.y-a.y, u=ear.x-a.x, v=ear.y-a.y;
+        const length2=dx*dx+dy*dy;
+        if (length2) {
+          if (dx*v-dy*u < -1e-9) inside=false;
+          const t = Math.min(1,Math.max(0,(dx*u+dy*v)/length2));
+          const p=point(r,a.x+dx*t,a.y+dy*t,ear,7);
+          if (p && p.level>strongest) strongest=p.level;
+        }
+        a=b;
+      }
+      if (inside) { strongest=1; break; }
+    }
+    // One water voice. The nearest visible projection wins, never an amplitude sum.
+    return .38*strongest*focus*focus;
+  }
+
+  function landscape(r) {
+    const ear = listener(r);
+    let trees = 0, open = 0;
+    for (const t of r.map.tiles) {
+      if (Math.abs(t.x+.5-ear.x)>9 || Math.abs(t.y+.5-ear.y)>9 || r.fog.get(t.x,t.y)!==2) continue;
+      const p=point(r,t.x+.5,t.y+.5,ear,9);
+      if (!p) continue;
+      open=Math.max(open,p.level);
+      if (t.obj===TE.OBJ.TREE || t.obj===TE.OBJ.RARE_TREE) trees=Math.max(trees,p.level);
+    }
+    const forest=.085*open+.285*trees*smooth((r.cam.zoom-.3)/1.3);
+    audio.scene({forest,river:riverLevel(r,ear)});
   }
 
   function frame(r, sim, wall) {
@@ -77,8 +153,9 @@ TE.soundscape = (() => {
       if (watching) { phase = new WeakMap(); watching = false; }
       return;
     }
+    audio.updateSpatial();
     if (wall >= nextLandscape) {
-      nextLandscape = wall + 220;
+      nextLandscape = wall + 90;
       landscape(r);
     }
     if (reduced?.matches) {
@@ -95,7 +172,7 @@ TE.soundscape = (() => {
         phase.delete(w);
         continue;
       }
-      const p = point(r,w.x,w.y);
+      const p = physical(r,w.x,w.y,.52);
       if (!p) { phase.delete(w); continue; }
       const t = sim + (w.id || 0) * 211;
       const previous = phase.get(w);
@@ -103,9 +180,9 @@ TE.soundscape = (() => {
       const since = (t - 360 + 760) % 760;
       if (wall < nextChop || previous == null || t - previous > 240 ||
           since > 130 || since >= t - previous) continue;
-      if (!best || p.level > best.level) { best = p; id = w.id || 0; }
+      if (!best || p.level > best.level) { best = {level:p.level,x:w.x,y:w.y}; id = w.id || 0; }
     }
-    if (best && audio.cue('axe',.52*best.level,best.pan)) {
+    if (best && worldCue('axe',r,best.x,best.y,.52)) {
       nextChop = wall + 2100 + ((id*137 + Math.floor(sim/760)*211) % 1450);
     }
   }

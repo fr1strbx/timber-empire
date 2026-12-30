@@ -1,0 +1,27 @@
+Timber Empire — credits for the game recordings
+Original instrumental music M1 «Тропой лесника», M2 «Вечер в артели», M3 «Рассвет над водой»
+created for Timber Empire with OpenAI Sound. Edited fades and gain. No third-party score or recording was used as a reference.
+
+R1 • Coins sounds, 5_Coins.ogg, by Jesús Lastra (jalastram)
+https://opengameart.org/content/coins-sounds
+Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+Edited excerpt, mono mix, EQ, edge fades, gain and MP3 encoding.
+Credit and license must accompany use. No endorsement implied.
+
+The following field recordings and effects are CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+F1 • felix.blume • https://freesound.org/people/felix.blume/sounds/414098/
+W1 • BonnyOrbit • https://freesound.org/people/BonnyOrbit/sounds/442478/
+A1 • xkeril • https://freesound.org/people/xkeril/sounds/753925/
+D1 • alegemaate • https://freesound.org/people/alegemaate/sounds/667280/
+B1 • rubberduck • wood_hammer_01, wood_falling_01
+C1 • rubberduck • wood_hit_05
+U1 • rubberduck • wood_hammer_02, metal_hit_04
+Q1 • rubberduck • metal_hit_04
+https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+Q1 • StarNinjas • book_flip.4
+https://opengameart.org/content/10-book-page-flips
+Edited excerpts, mixing, EQ, fades, ambience crossfades and MP3 encoding.
+
+Original source declarations checked 2026-12-30. The game uses only the approved rendered selections.

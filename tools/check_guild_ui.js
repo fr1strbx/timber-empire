@@ -24,7 +24,9 @@ function fixture() {
   };
   const message = {id:'m',report_id:'r',sender_role:'admin',read_by_tester:false,
     created_at:'2026-01-01T00:00:00Z',body:'Спасибо за сообщение!'};
+  const localFetch = window.fetch.bind(window);
   window.fetch = async (url, opts={}) => {
+    if (url.startsWith('assets/audio/')) return localFetch(url,opts);
     const p = new URL(url).pathname;
     if (p === '/auth/v1/token') return Response.json({access_token:'mock',refresh_token:'mock',
       user:{id:'fixture',email:'fixture@example.invalid',app_metadata:{username:'Fixture'}}});

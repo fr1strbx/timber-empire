@@ -77,3 +77,8 @@
 @media (forced-colors:active) {
   #audioSettings input[type=range], #audioSettings input::-webkit-slider-thumb { appearance:auto }
 }
+
+#audioSettings .audio-credit {
+  grid-column:1/-1; display:block; color:#3c4f32; text-align:center;
+  font:600 12px/1.35 var(--f-ui); padding:4px 0; text-underline-offset:2px
+}

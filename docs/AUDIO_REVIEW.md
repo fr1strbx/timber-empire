@@ -1,44 +1,40 @@
-# Timber Empire audio review contract
+# Timber Empire sound
 
-This branch is based on the compatible Guild client at `982c6c0d7bdbee08f641e089fa110d597a24a605`. It contains no recording, media URL or downloader. Until the owner selects recordings, the running game is silent. Fixtures supply short in-memory test buffers. There is no cloud, gameplay, asset-registry or snapshot schema migration.
+Compatible Guild base `982c6c0d7bdbee08f641e089fa110d597a24a605`. Checkpoint `33c32de591dae59cdbba074e9458b28228e913b7` contains the controls and silent routing. This integration adds the approved recordings, rotation and distance mix. No database, cloud protocol, snapshot or simulation changes.
 
-## Entry and lifetime
+## Approved bank
 
-- `index.html` loads the audio scripts after the cloud script and before `js/main.js`. The post-login **Звук** button sits next to the existing resource bar. The compatible client has no central settings page. `js/audio-settings.js` owns the native modal, labels, input, mute and reset. `css/audio-settings.css` handles the Guild layout.
-- `js/audio.js` owns a single lazy Web Audio context. A valid bank, an active game, a trusted gesture, window focus and visibility are all required. A rejected resume can retry on a later gesture. Old one-shots are discarded on blur, hide, mute or stop. Hidden/pagehide suspends immediately. Focus resume keeps loop positions. Stopping the game stops and disconnects the sources. When porting to the fenced-session client, use this stop path on session loss before showing its blocking panel.
-- Browser preferences live at `te_audio_v1`. Defaults in percent are master 45, music 35, effects 55, ambience 50, unmuted. Master gain multiplies each bus. Zero and mute stay silent. Settings synchronize by storage event across pages at the same origin. Storage denial falls back to memory.
-- Normal gain ramps use 40 ms, soft muting 25 ms, landscape 320 ms and loop entry 550 ms. A compressor moderates transients, with no absolute peak guarantee. Check the real decoded bank at maximum volume before release.
-- An explicit settings change can resume sound. Hover, focus, toggling sound controls, passive harvest, every footstep and most messages are silent. No extra timer advances simulation.
+The runtime uses the exact 12 approved gallery MP3 renditions (48 kHz, LAME VBR q2, 3,332,265 bytes). The [credits](../assets/audio/CREDITS.txt) are also reachable in **Звук**. Keep the attribution for Jesús Lastra, source, modifications and CC BY 3.0 notice with the game. No gallery archives, originals or alternate takes belong in the build. The recording IDs and SHA-256 query versions are in [audio-files.js](../js/audio-files.js). Verify complete file hashes with `cd assets/audio && sha256sum -c SHA256SUMS`.
 
-## Event contract
+| Key | Selection | Trigger |
+| --- | --- | --- |
+| music | M1 36 s, M2 31 s, M3 34 s | Independent shuffle, only one music source |
+| forest | F1 28 s | Open land with a stronger component near visible trees |
+| river | W1 24 s | Continuous open part of the river, not the whole viewport |
+| axe | A1 | Visible chopping at the 360 ms contact of a 760 ms cycle, including worker offset |
+| build | B1 | Successful placement with dust, excluding roads |
+| upgrade | U1 | Successful storage expansion |
+| reward | R1 | Deliberate successful sale at a ready loading point or rail station |
+| click | C1 | Trusted ordinary button without other specific feedback |
+| quest | Q1 | Recorded quest completion unless another feedback occurred within 220 ms |
+| deny | D1 | Actionable error toast within 350 ms of user input |
 
-`js/soundscape.js` samples visible terrain every 220 ms using the renderer projection and camera. Only state 2 contributes. Forest follows open land and trees. Water follows visible water cells, including under the bridge. Falloff is (1−u²)(1−v²) inside normalized view bounds. Panning spans ±0.65. With reduced motion the automatic axe layer and panning are disabled.
+**Order.** Draw uniformly without replacement. At refill exclude the previous last track from the first draw. Use browser randomness independent of the game. Natural end requests a fresh independent 3–6 s music gap anchored to the Web Audio sample clock. The next track is decoded from cached compressed data during this gap. No looping or crossfade of music. A suspended audio context freezes the clock. Decoder failure excludes a track for the session. A lone playable track plays once. Severe event-loop or decoder stalls can lengthen a gap, never shorten it or overlap two tracks. Only F1 and W1 use full-buffer loops, with the 3 s seam already in each file.
 
-| Bank key | Private options | Trigger | Minimum interval |
-| --- | --- | --- | --- |
-| music | M1–M3 | One prearranged, sparse background track | Loop |
-| forest | F1/F2 | Open area, plus tree cover | Loop |
-| river | W1/W2 | On-screen exposed water | Loop |
-| axe | A1/A2 | Visible chopping only, outside huts, 360 ms impact in a 760 ms cycle plus worker phase | 2.1–3.55 s scene-wide |
-| build | B1/B2 | A placed building, alongside site dust. Roads excluded | 160 ms |
-| upgrade | U1/U2 | Storage successfully expands | 320 ms |
-| reward | R1/R2 | Successful manual sale | 300 ms |
-| click | C1/C2 | Trusted ordinary button, only if no specific response | 80 ms |
-| quest | Q1/Q2 | A recorded quest completion unless feedback occurred in preceding 220 ms | 400 ms |
-| deny | D1/D2 | Error toast within 350 ms of interaction | 330 ms |
+**Spatial contract.** The ear is the inverse-projected camera centre, in grid units. The renderer maps (x,y) to ((x−y)·64,(x+y)·32). Projection also controls the screen-edge fade and subtle panning. Gameplay zoom is 0.3–1.6. Only fully open cells are eligible. In [soundscape.js](../js/soundscape.js), intersect the renderer’s quarter-cell river segments and actual half-width with open cell rows. Cache polygons by fog version. Compute the nearest audible point on the strip in ground space, taking the largest weighted gain rather than summing tiles. One water voice, 7-cell reach, squared smoothstep with zoom from 0.48 to 1.60, peak gain 0.38 before buses. A quiet open-area bed and a 9-cell tree field share F1. Sample the landscape at most once per 90 ms and ramp changes over 180 ms.
 
-Physical impacts cycle bounded rate variation. Use only approved variations. Limit simultaneous one-shots to eight overall, two per key. Background time is never replayed as queued hits. Worker phase is held weakly outside the game state.
+Building centres and worker ground contacts use an 8-cell reach. Impacts follow their original world contact through camera movement with 65 ms gain and pan ramps. No new impulse comes from moving the camera. Nearest eligible chop wins with a scene-wide 2.1–3.55 s cooldown. Up to eight one-shots overall, two per kind. Reduced motion disables the automatic axe layer and panning. No added footsteps, saw, planting, passive income or hover sounds. Global UI feedback and music stay independent of the camera.
 
-## After approval only
+## Settings and lifecycle
 
-1. Confirm selected IDs, the rights ledger and the edited sources. Credit any attribution-required recording in the shipped credits with author, title, source, terms link and edits. Keep original recordings, private working material and all review files outside Git.
-2. Author the approved musical direction as a 120–240 s arrangement with rests. The three short studies are not endless music loops. At 48 kHz the ambience masters use half-open sample ranges [0, 1344000) for F1/F2 and [0, 1152000) for W1/W2, with 3 seconds of equal-power overlap already baked in. Do not apply a second overlap. Validate seams after decoding, including sample-rate conversion.
-3. Export approved mono one-shots and selected stereo ambience to measured 48 kHz gapless Opus where supported, plus compatible fallback renditions. Prefer frame-exact PCM WAV for short transients or if a fallback cannot preserve the seam. Use versioned relative URLs. Supply only one variant per loop, omit declined keys. Load after user interaction without blocking first map paint. Keep a bounded decoded bank. For long music prefer a streamed track routed to the same music bus or prearranged short sections with rests over retaining a full four-minute stereo PCM buffer. This loader and the full score are future integration work.
-4. Call `TE.audio.install({music,forest,river,axe,build,upgrade,reward,click,quest,deny})` with approved AudioBuffers or arrays for variations. Each call replaces the bank. Preserve buffer identity when adding keys to avoid restarting loops. Pass null to unload. Validate actual devices, background interruptions, speaker/headphone mix, peak margin and memory before production.
+- The post-login **Звук** button sits by the resource strip. [audio-settings.js](../js/audio-settings.js) owns the native keyboard/touch dialog. Browser-local `te_audio_v1` settings sync across tabs on this origin. Master 45%, music 35%, effects 55%, ambience 50%, unmuted. Master multiplies the bus gains. Storage failures fall back to memory.
+- [audio.js](../js/audio.js) gates loading on an active foreground game and a trusted gesture. Zero and mute are respected. Relative static downloads start outside map boot. They use no account credentials. After enabling a bus, recordings are requested once. Only the playing theme needs a decoded music buffer. Effects and both beds stay ready. The first sound can be delayed on a slow connection. Reload after network failure.
+- Gain changes normally use 40 ms. On blur or mute fade the master and suspend. On hidden/pagehide suspend immediately. Drop one-shots rather than replaying elapsed work. Logout stops sources, invalidates pending playback and clears the sequence. A later backend/session integration must explicitly use this same stop path on session loss.
+- Before altering audio, compare levels on the project subpath at overview, normal and close zoom and on both sides of the river. Avoid gating production or changing any map, economy, save or visual timing.
 
 ## Reproduction
 
-Set CHROMIUM_PATH to a local Chromium binary. Browser tests use Playwright with local files at the project subpath, synthetic auth, and no real accounts. Run from this checkout.
+Set CHROMIUM_PATH to a local Chromium binary. Browser checks run through Playwright with intercepted project files and mock account data. The last test waits for three full songs and a fourth start at normal speed. An optional AUDIO_CAPTURE path outside the repository records the game canvas and Web Audio graph as WebM.
 
 ```sh
 node tools/check_audio.js
@@ -48,6 +44,7 @@ node tools/check_guild_fx.js
 node tools/check_guild_ui.js
 python3 -B tools/check_guild_art.py
 python3 -B tools/check_assets.py --baseline
+node tools/check_audio_rotation.js
 ```
 
-The last command needs the repository history. The scene benchmark executes 3,600 simulated frame calls with 20 simultaneous woodcutters. Its timing measures the scene helper alone. The browser audio test uses synthetic impulses. Synthetic page transition events do not establish actual mobile or back-forward cache behavior.
+The baseline test needs Git history. The deterministic scene benchmark measures only sound calculations. The seeded test runs 1,000 three-track bags. Simulated visibility and back-forward cache events do not replace device testing.

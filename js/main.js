@@ -2168,7 +2168,7 @@
     state.coins += earned;
     state.tradeEarned = (state.tradeEarned || 0) + earned;
     const loadBld = map.buildings.find(b => b.type === 'loading');
-    TE.soundscape?.reply('reward');
+    TE.soundscape?.reply('reward', r, map.buildings.find(b => b.type === 'loading' && isReady(b)));
     if (loadBld && r.addPopup) r.addPopup(loadBld.x + 1, loadBld.y + 0.5, `+${earned}`, 'coins', '#ffd56a');
     showToast(`Обоз отправлен в Город: +${earned} {i:coins}`, 'reward');
     renderUI();
@@ -3861,7 +3861,7 @@
     state.coins += earned;
     state.tradeEarned = (state.tradeEarned || 0) + earned;
     state.echelons = (state.echelons || 0) + 1;
-    TE.soundscape?.reply('reward');
+    TE.soundscape?.reply('reward', r, st);
     showToast(`Эшелон ушёл: +${earned} {i:coins}`, 'reward', `${B[key]} ${resGen(key)} по ${unitPrice(key)} × ${state.incomeMult}.`);
     checkQuest();
     renderUI();

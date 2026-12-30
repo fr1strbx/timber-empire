@@ -35,6 +35,7 @@
             <input id="audio-${key}" type="range" min="0" max="100" step="1"${key === 'master' ? ' autofocus' : ''}>
           </div>`).join('')}
         <label class="audio-mute"><input id="audio-muted" type="checkbox">Без звука</label>
+        <a class="audio-credit" href="assets/audio/CREDITS.txt" target="_blank" rel="noopener noreferrer">Авторы звуков · Coins sounds — Jesús Lastra · CC BY 3.0</a>
       </div>
       <footer>
         <button id="audio-reset" type="button" class="btn btn-secondary">По умолчанию</button>

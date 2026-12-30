@@ -155,7 +155,7 @@ def main():
         # Pin the Guild backport with its audio-only event hooks. No change to the asset loader.
         require(original('js/assets.js', ISO) == (ROOT / 'js/assets.js').read_bytes(), 'js/assets.js')
         reviewed_ui = {
-            'js/main.js': '2084a683445f8a128fe75fe43e387eb819104636962f8677f1ddbb2b836aa2fc',
+            'js/main.js': 'af6cea69a50064ae8cfcf8fbe58dfc568ec7023bd63d5a3cb0ca1715a27bc83f',
             'js/config.js': 'ed79c92f9e747c52610e58cad6aca5b90deec4abc0a2b6ccb12bb8d78dd32d44',
             'js/cloud.js': 'cee49a92afb349e0e799f39598a8baf0013ff0e79f9fa7d7a47b22ef2ca9fa05',
             'js/windows/defs.js': '843a2ac782178a2836533bf79ca7ebd79af12b414ceb0f79d44721dd22b80445',

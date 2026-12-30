@@ -12,7 +12,8 @@ const defaults = {master:45, music:35, sfx:55, ambience:50, muted:false};
 
 async function check(browser) {
   const page = await browser.newPage({hasTouch:true, serviceWorkers:'block'});
-  const errors = [];
+  const errors = [], audioFiles=[];
+  page.on('request',r=>{if(r.url().includes('/assets/audio/'))audioFiles.push(r.url());});
   page.setDefaultTimeout(10000);
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -25,6 +26,31 @@ async function check(browser) {
     return route.abort();
   });
   await page.addInitScript(() => {
+    // Observe the native graph without replacing the mixer or the actual MP3s.
+    window.audioTest={contexts:[],loops:[],shots:[]};
+    const Native=AudioContext;
+    window.AudioContext=class extends Native {
+      constructor(...args) { super(...args);audioTest.contexts.push(this); }
+      createStereoPanner(){
+        const panner=super.createStereoPanner(), connect=panner.connect.bind(panner);
+        panner.connect=(to,...args)=>{panner.downstream=to;return connect(to,...args);};
+        return panner;
+      }
+      createBufferSource(){
+        const node=super.createBufferSource(), start=node.start.bind(node), connect=node.connect.bind(node);
+        let volume;
+        node.connect=(to,...args)=>{volume=to;return connect(to,...args)};
+        node.start=(...args)=>{
+          const duration=node.buffer.duration;
+          if(node.loop){
+            const meter=this.createAnalyser();volume.connect(meter);
+            audioTest.loops.push({duration,volume,meter});
+          } else if(duration<2)audioTest.shots.push({duration,volume:volume.downstream||volume});
+          return start(...args);
+        };
+        return node;
+      }
+    };
     const local = window.fetch.bind(window);
     window.fetch = async (resource, options) => {
       const url = new URL(resource.url || resource, location.href);
@@ -48,6 +74,7 @@ async function check(browser) {
   await page.fill('#authLogin', 'Fixture');
   await page.fill('#authPass', 'dummy');
   assert.equal(await trigger.count(), 0);
+  assert.equal(audioFiles.length,0);
   await page.click('#authSubmit');
   await page.waitForFunction(() => window.TE?.game?.sel && !document.querySelector('#authOverlay'), null,{timeout:45000});
   await page.evaluate(() => TE.audio.mountSettings());
@@ -147,13 +174,11 @@ async function check(browser) {
     assert(!await dialog.isVisible());
     console.log(width+'x'+height+' HUD, touch and settings passed');
   }
-  // Use decoded silent probes only. Gameplay executes its own actions on a disposable map.
+  // Run the actual versioned bank on a disposable map.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(() => {
     const g=TE.game, r=g.r;
-    if (TE.audio.active()) throw Error('Review game should have no bank');
-    const b = new AudioBuffer({length:4800, sampleRate:48000,numberOfChannels:1});
-    TE.audio.install(Object.fromEntries('music forest river axe build upgrade reward click deny quest'.split(' ').map(k=>[k,b])));
+    if (!TE.audio.active()) throw Error('Real audio graph did not start');
     const cue=TE.audio.cue, scene=TE.audio.scene;
     window.heard=[]; window.layers=[];
     TE.audio.cue=(...args)=>{const ok=cue(...args);if(ok)heard.push(args[0]);return ok;};
@@ -185,10 +210,36 @@ async function check(browser) {
   assert.deepEqual(info.calls,['build','upgrade']);
   assert(info.water);
   await page.waitForFunction(()=>layers.at(-1)?.river>.32);
+  // Look at the decoded water signal *after* distance gain. The river
+  // runs continuously as we move, including when its gain reaches zero.
+  const look=async (x,y,z)=>{
+    await page.evaluate(([x,y,z])=>{
+      const g=TE.game;
+      g.r.centerOn(x,y??TE.riverY(x));g.zoom.target=g.r.cam.zoom=z;
+    },[x,y,z]);
+    await page.waitForTimeout(700);
+    return page.evaluate(()=>{
+      const water=audioTest.loops.find(v=>Math.round(v.duration)===24);
+      const pcm=new Float32Array(water.meter.fftSize);
+      water.meter.getFloatTimeDomainData(pcm);
+      return {gain:+water.volume.gain.value.toFixed(5),rms:+Math.sqrt(pcm.reduce((s,n)=>s+n*n,0)/pcm.length).toFixed(7)};
+    });
+  };
+  const edge=await page.evaluate(()=>TE.riverY(33.5)+TE.RIVER_HALF);
+  const at=await look(33.5,null,1.6), bank=await look(33.5,edge,1.6);
+  const away=await look(30,13,1.6), low=await look(34,null,.3), normal=await look(34,null,1);
+  const close=await look(34,null,1.6);
+  console.log('River bus at channel, edge, distant, overview, 1x, close',at,bank,away,low,normal,close);
+  for (const a of [at,bank,close]) assert(a.gain>=.37 && a.rms>.001);
+  for (const a of [away,low]) assert(a.gain===0 && a.rms===0);
+  assert(normal.gain<.11 && normal.gain>.01 && normal.rms<close.rms);
+  assert.deepEqual(await page.evaluate(()=>heard.slice()),['build','upgrade']);
+  assert.deepEqual(await page.evaluate(()=>[audioTest.contexts.length,audioTest.loops.length]),[1,2]);
   const sale=await page.evaluate(()=>{
     const g=TE.game, m=g.map;
     g.quests.i=TE.QUESTS.length;
     const loading=TE.placeBuilding(m,'loading',27,15);
+    g.r.centerOn(28,16);
     for(let x=27;x<=28;x++) TE.placeBuilding(m,'road',x,17);
     g.fog.recompute();
     loading.problemCode=TE.Logistics.problemOf(m,g.state,loading,0).code;
@@ -210,12 +261,47 @@ async function check(browser) {
     return heard.at(-1)==='quest' && g.quests.done.includes(TE.QUESTS[0].id);
   }));
   console.log('Trade accounting, unsuccessful sale, quest feedback passed',sale);
+  // Simulate contact frames with the live mixer and real map, without
+  // handing synthetic workers to the actual economy, drawing or save code.
+  const wood=await page.evaluate(async()=>{
+    const g=TE.game,r=Object.create(g.r), scene=TE.soundscape;
+    const a=audioTest.shots.length;
+    const sample=async (n,x,z)=>{
+      r.cam={zoom:z};r.centerOn(x,26.5);
+      r.workers=Array.from({length:n},(_,id)=>({state:'chop',id,x:33.5,y:26.5}));
+      const t=performance.now();
+      scene.frame(r,350,t);scene.frame(r,365,t+15);
+      await new Promise(resolve=>setTimeout(resolve,220));
+    };
+    await sample(1,33.5,1.6);
+    const strike=audioTest.shots.at(-1);
+    const near=strike.volume.gain.value;
+    r.centerOn(13,26.5);TE.audio.updateSpatial();
+    await new Promise(resolve=>setTimeout(resolve,120));
+    const far=strike.volume.gain.value;
+    await sample(20,13,1.6);
+    await new Promise(resolve=>setTimeout(resolve,3600));
+    await sample(20,33.5,1.6);
+    return {near,far,total:audioTest.shots.length-a,workers:g.r.workers.length};
+  });
+  assert(wood.near>.5 && wood.far<.001 && wood.total===2);
+  console.log('Live single and 20-worker probes, impact bus after camera pan',wood);
+  await page.locator('#audioSettingsButton').click();
+  await page.click('#audio-muted');
+  await page.waitForFunction(()=>audioTest.contexts[0].state==='suspended');
+  await page.click('#audio-muted');
+  await page.waitForFunction(()=>audioTest.contexts[0].state==='running');
+  await page.click('#audio-done');
+  assert.deepEqual(await page.evaluate(()=>[audioTest.contexts.length,audioTest.loops.length]),[1,2]);
   await page.evaluate(()=>{TE.audio.set('music',12); TE.audio.set('muted',true);});
   await page.reload();
   await page.waitForFunction(()=>window.TE?.audio);
   assert.deepEqual(await values(),{...defaults,music:12,muted:true});
   assert.equal(await page.evaluate(()=>TE.audio.active()),false);
-  console.log('Synthetic bank in actual map: build, storage upgrade, water and forest, separate preferences after reload', info);
+  console.log('Approved bank in actual map: build, storage upgrade, water and forest, separate preferences after reload', info);
+  assert.equal(new Set(audioFiles).size,12);
+  assert.equal(audioFiles.length,12);
+  assert(audioFiles.every(url=>url.startsWith(site+'assets/audio/') && url.includes('.mp3?v=')));
   assert.deepEqual(errors, []);
   console.log('Login, keyboard, focus, tutorial, placement, preference updates and local paths passed');
 }

@@ -43,10 +43,11 @@ function fixture({storage = null, blocked, noAudio, reject} = {}) {
     }
     createStereoPanner() { return {...node(), pan:param()}; }
     createBufferSource() {
-      return {...node(), playbackRate:param(), start(){sources.push(this);}, stop(){this.stopped=true;}};
+      return {...node(), playbackRate:param(), start(at=0){this.at=at;sources.push(this);}, stop(){this.stopped=true;}};
     }
   }
   const env = {
+    crypto:require('node:crypto').webcrypto,
     document:{hidden:false, hasFocus:()=>true, addEventListener:add},
     AudioBuffer, AudioContext:noAudio ? undefined : AudioContext, addEventListener:add,
     dispatchEvent(event){ this.changes.push({...event.detail}); }, changes:[],
@@ -88,13 +89,13 @@ async function deterministic() {
   const ctx=contexts[0];
   assert.equal(api.active(),true);
   assert.equal(sources.length,3);
-  assert.ok(sources.every(s=>s.loop));
+  assert.deepEqual(sources.map(s=>!!s.loop),[false,true,true]);
   assert.deepEqual(gains.slice(0,4).map(n=>n.gain.value),[.45,.35,.5,.55]);
   api.scene({river:2,forest:.23});
-  assert.deepEqual(sources.map(s=>s.to.gain.value),[1,.23,1]);
-  assert.equal(sources[2].to.gain.end,.32);
+  assert.deepEqual(sources.map(s=>s.to.gain.value),[.35,.23,1]);
+  assert.equal(sources[2].to.gain.end,.18);
   api.scene({river:-1,forest:NaN});
-  assert.deepEqual(sources.map(s=>s.to.gain.value),[1,.23,0]);
+  assert.deepEqual(sources.map(s=>s.to.gain.value),[.35,.23,0]);
   for (const k of ['music','forest','__proto__','no']) assert.equal(api.cue(k),false);
   assert.equal(api.cue('axe',0),false);
   assert.equal(api.cue('axe',1,Infinity),false);
@@ -158,6 +159,56 @@ async function deterministic() {
   assert.equal(denied.sources.length,3);
   console.log('VM passed: preferences, autoplay denial, ramps, cooldowns, 8 voices, 2 per key, interruption, stop/restart.');
 }
+
+function rotation() {
+  const t=fixture(), {api,env,bank,AudioBuffer,sources,contexts}=t;
+  let seed=0x2a3d181f, calls=0;
+  env.crypto={getRandomValues(a){
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+    a[0]=seed;calls++;return a;
+  }};
+  const tracks=[36,31,34].map(d=>new AudioBuffer(d));
+  api.install({...bank, music:tracks});api.start();t.gesture();
+  const orders=new Set(), gaps=new Set(), bins=[0,0,0,0,0,0];
+  let prev=-1, ids='', start=0;
+  for (let n=0;n<3000;n++) {
+    const source=n===0?sources[0]:sources.at(-1);
+    const id=tracks.indexOf(source.buffer);
+    assert(id>=0 && id!==prev && !source.loop);
+    const times=calls;
+    ids+=id;prev=id;
+    if(ids.length===3) {
+      assert.equal(new Set(ids).size,3);
+      orders.add(ids);ids='';
+    }
+    const end=start+source.buffer.duration;
+    contexts[0].currentTime=end+.08; // delayed main-thread delivery
+    source.onended();
+    assert(calls>times,'Fresh random gap required');
+    const gap=sources.at(-1).at-end;
+    assert(gap>=3 && gap<=6);
+    gaps.add(gap);
+    bins[Math.min(5,Math.floor((gap-3)*2))]++;
+    start=sources.at(-1).at;
+    if(n===3){
+      const next=sources.at(-1);
+      t.emit('blur'); t.flush(); t.emit('focus'); api.start();
+      api.install({...bank, music:tracks});
+      assert.equal(sources.at(-1),next,'resume in gap scheduled a duplicate');
+    }
+  }
+  assert.equal(orders.size,6);
+  assert.equal(gaps.size,3000);
+  assert(bins.every(n=>n>380 && n<620));
+  assert.equal(sources.filter(s=>s.loop).length,2);
+  const stale=sources.at(-1).onended;
+  api.stop();const count=sources.length;stale();assert.equal(sources.length,count);
+  const x=fixture();x.api.install({music:new x.AudioBuffer(36)});x.gesture();x.api.start();x.sources[0].onended();
+  x.api.set('music',60);assert.equal(x.sources.length,1,'no repeat if only one playable');
+  console.log('Music / seeded 1000 bags, 6 orders, no adjacent repeats. Gap min/max, half-second bins:',
+    Math.min(...gaps), Math.max(...gaps), bins);
+}
+rotation();
 
 async function browserTest() {
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
@@ -227,7 +278,7 @@ async function browserTest() {
       TE.audio.start(); TE.audio.install(bank);
       TE.audio.scene({river:.5,forest:.5});
       if (!TE.audio.cue('click')) throw Error('Missing real cue');
-      const once=sources.find(s=>!s.loop);
+      const once=sources.at(-1);
       await new Promise((resolve,reject)=>{
         const timeout=setTimeout(()=>reject(Error('One-shot did not end')),3000);
         once.addEventListener('ended',()=>{clearTimeout(timeout);resolve();},{once:true});
@@ -253,7 +304,7 @@ async function browserTest() {
       return {peak,contexts:contexts.length,loops:sources.filter(s=>s.loop).length,shots:sources.filter(s=>!s.loop).length};
     });
     assert.ok(result.peak>0 && result.peak<1);
-    assert.equal(result.contexts,1); assert.equal(result.loops,3); assert.equal(result.shots,2);
+    assert.equal(result.contexts,1); assert.equal(result.loops,2); assert.equal(result.shots,3);
     const other=await context.newPage();
     other.on('pageerror',e=>errors.push(e.message));
     await other.goto(origin);

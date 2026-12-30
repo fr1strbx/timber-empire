@@ -22,7 +22,9 @@ async function fixture(browser, dpr) {
   await page.addInitScript(() => {
     const raf = requestAnimationFrame.bind(window);
     window.requestAnimationFrame = fn => fn.name === 'loop' ? 0 : raf(fn);
+    const localFetch = window.fetch.bind(window);
     window.fetch = async url => {
+      if (url.startsWith('assets/audio/')) return localFetch(url);
       if (url.includes('/auth/')) return Response.json({access_token:'mock',refresh_token:'mock',
         user:{id:'fixture',email:'fixture@example.invalid',app_metadata:{username:'Fixture'}}});
       if (url.endsWith('/te_claim')) return Response.json({ok:true,epoch:1,token:'mock',username:'Fixture',admin:false,save_data:null});
