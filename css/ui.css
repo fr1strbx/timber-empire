@@ -358,15 +358,15 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 .i-actions .btn { flex: 1 1 calc(50% - 5px); min-width: 0; padding: 6px 7px; font-size: 10.5px; line-height: 1.15; }
 .i-actions .btn .btn-label { white-space: normal; text-align: center; }
 
-/* ===== Торвальд ===== */
+/* ===== Гордей ===== */
 #torvaldModal { position: fixed; z-index: 30; left: 348px; top: 148px; bottom: auto; transform: translateY(0) scale(1); width: clamp(300px, calc(100vw - 680px), 460px);
   display: flex; align-items: flex-end; cursor: pointer; transition: opacity .26s ease, transform .32s cubic-bezier(.34,1.56,.64,1); }
 #torvaldModal.hidden { opacity: 0; pointer-events: none; transform: translateY(-16px) scale(.96); }
 .tv-portrait { width: 130.5px; height: 146px; flex: none; margin-right: -14px; z-index: 2; border-radius: 8.5px; overflow: hidden;
-  border: 3.5px solid var(--oak-dk); outline: 2px solid var(--gold); box-shadow: 0 8.5px 19px rgba(0,0,0,.55); background: #2a1a0c;
+  border: 3.5px solid var(--oak-dk); outline: 2px solid var(--gold); box-shadow: 0 8.5px 19px rgba(0,0,0,.55); background: radial-gradient(ellipse at 50% 36%, #fff0c6, #e0be80 78%, #b59058);
   transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
 #torvaldModal:hover .tv-portrait { transform: translateY(-2px) rotate(-1deg); }
-.tv-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; display: block; }
+.tv-portrait img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; display: block; }
 .tv-main { position: relative; flex: 1; min-width: 0; padding: 12px 15.5px 12px 28px; border: 3.5px solid var(--oak-dk); outline: 2px solid var(--oak-hi); border-radius: 10.5px;
   box-shadow: inset 0 0 22.5px rgba(150,100,40,.35), 0 12px 26px rgba(0,0,0,.6); }
 .tv-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px dashed rgba(110,84,54,.45); padding-bottom: 5px; gap: 8.5px; }
@@ -379,10 +379,6 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 .tv-foot { display: flex; align-items: center; justify-content: space-between; gap: 8.5px; }
 .tv-sub { font-size: 11px; font-weight: 700; color: var(--ink-faint); }
 .tv-btns { display: flex; gap: 7px; flex: none; }
-.tv-hint { position: absolute; right: 15.5px; top: -26px; font-size: 11px; font-weight: 700; color: #ffe7b0; padding: 2.5px 8.5px; border-radius: 8.5px;
-  background: rgba(40,22,8,.85); border: 1px solid rgba(255,215,160,.3); white-space: nowrap; }
-.tv-hint .ico { width: 12px; height: 12px; vertical-align: -3px; }
-
 /* ===== Тост ===== */
 #toast { position: fixed; z-index: 70; left: 50%; top: 73px; transform: translateX(-50%) translateY(-16px) scale(.95); opacity: 0; pointer-events: none;
   transition: opacity .24s ease, transform .3s cubic-bezier(.34,1.56,.64,1);
@@ -428,6 +424,9 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 
 /* ===== Адаптив ===== */
 @media (max-width: 1180px) {
+  #torvaldModal { min-width: 380px; }
+  .tv-foot { flex-wrap: wrap; }
+  .tv-btns { margin-left: auto; }
   .rb-era { display: none; }
   .res { min-width: 0; padding-right: 7px; } .res-label { display: none; }
   .res-bar { left: 35px; }
@@ -566,11 +565,12 @@ body.has-window #toast { top: auto; bottom: 12px; }
 /* Лопата на карточке дороги: узкая кнопка-иконка рядом с «Построить» */
 .bcard-act .btn.bcard-shovel { flex: 0 0 30px; margin-left: 4px; padding: 4.5px 0; }
 .bcard-act .btn.bcard-shovel.is-active { box-shadow: 0 0 0 2px var(--wax, #e0b050) inset; }
-/* B-16 (2026-11-30): узкий экран — диалог Торвальда на всю ширину над нижней панелью, без портрета */
+/* B-16 (2026-11-30): узкий экран — диалог Гордея на всю ширину над нижней панелью, без портрета */
 @media (max-width: 1000px) {
-  #torvaldModal { left: 10px; right: 10px; width: auto; top: auto; bottom: 46vh; }
+  #torvaldModal { min-width: 0; left: 10px; right: 10px; width: auto; top: auto; bottom: 46vh; }
   #torvaldModal .tv-portrait { display: none; }
   #torvaldModal .tv-main { padding-left: 15px; }
+
 }
 /* B-36: узкий экран (≤720 px) — полоса ресурсов помещается: без названия игры, плотнее; журнал уже */
 @media (max-width: 720px) {

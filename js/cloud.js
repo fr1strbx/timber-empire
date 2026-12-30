@@ -11,7 +11,7 @@ TE.Cloud = (function () {
   const BUCKET = 'feedback-attachments';
   const MAX_FILE = 10 * 1024 * 1024, MAX_FILES = 10;
   const ALLOWED_RE = /^(image\/|text\/|application\/pdf$|application\/json$)/;
-  const RES_KEYS = ['coins', 'logs', 'beams', 'planks', 'stone', 'chips', 'coal', 'iron', 'paper', 'sleepers'];
+  const RES_KEYS = ['coins', 'logs', 'beams', 'planks', 'stone'];
   const STATUS = { new: 'Новое', in_progress: 'В работе', resolved: 'Решено' };
 
   // ---- Минималистичные SVG-иконки (обводка currentColor) ----
@@ -49,7 +49,16 @@ TE.Cloud = (function () {
   // ---- Сессия ----
   let session = null;
   function readSession() { try { const s = JSON.parse(localStorage.getItem(LS_SESSION) || 'null'); return s && s.access_token && s.refresh_token ? s : null; } catch (e) { return null; } }
-  function writeSession(s) { session = s; try { if (s) localStorage.setItem(LS_SESSION, JSON.stringify(s)); else localStorage.removeItem(LS_SESSION); } catch (e) { /* без localStorage — только в памяти */ } }
+  function writeSession(s, login = false) {
+    const prev = session;
+    session = s;
+    try {
+      const cached = readSession();
+      if (!login && prev?.access_token !== cached?.access_token) return;
+      if (s) localStorage.setItem(LS_SESSION, JSON.stringify(s));
+      else localStorage.removeItem(LS_SESSION);
+    } catch (_) { /* без localStorage — только в памяти */ }
+  }
   function sessionFrom(d) {
     const meta = (d.user && d.user.app_metadata) || {};
     const email = (d.user && d.user.email) || '';
@@ -61,9 +70,17 @@ TE.Cloud = (function () {
       username: meta.username || email.split('@')[0],
     };
   }
+  // Don't expose provider diagnostics or account details in player prompts.
+  function playerHelp(action, error) {
+    console.warn('[cloud]', action, error?.status || error?.name || 'unknown');
+    if (error?.status === 413) return 'Уменьшите размер вложений и повторите.';
+    if (error?.status === 429) return 'Подождите минуту и повторите.';
+    if (error?.status === 401 || error?.status === 403) return 'Войдите в игру заново.';
+    return error instanceof TypeError ? 'Проверьте подключение к сети.' : 'Попробуйте ещё раз через минуту.';
+  }
   async function authPost(grant, body) {
     const res = await fetch(SB_URL + '/auth/v1/token?grant_type=' + grant, {
-      method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
     });
     const d = await res.json().catch(() => ({}));
     if (!res.ok || !d.access_token) { const e = new Error(d.error_description || d.msg || d.message || ('HTTP ' + res.status)); e.status = res.status; e.code = d.error_code || d.error; throw e; }
@@ -73,7 +90,14 @@ TE.Cloud = (function () {
   function refreshSession() {
     if (!session) return Promise.reject(new Error('Нет сессии'));
     if (!refreshing) refreshing = authPost('refresh_token', { refresh_token: session.refresh_token })
-      .then(s => { writeSession(s); return s; })
+      .then(s => {
+        if (ended || !session || s.user.id !== session.user.id) throw new Error('Сессия завершена');
+        if (lease?.admin && s.role !== 'admin') {
+          stopSession('revoked');
+          throw new Error('Права доступа изменились');
+        }
+        writeSession(s); return s;
+      })
       .finally(() => { refreshing = null; });
     return refreshing;
   }
@@ -83,9 +107,19 @@ TE.Cloud = (function () {
   }
   // Запрос к Supabase с токеном; при 401 — одно обновление токена и повтор
   async function api(path, opts = {}, retried = false) {
+    if (ended) throw new Error('Сессия завершена');
+    // Storage uses its own policies. Re-check the lease immediately before
+    // initiating a blob mutation, without sending a game token to Storage.
+    if (path.startsWith('/storage/v1/object/') && !path.startsWith('/storage/v1/object/sign/') && opts.method) {
+      if (!active()) throw new Error('Сессия неактивна');
+      await leaseRPC('heartbeat');
+    }
     await ensureFresh();
+    if (ended || (lease && !path.startsWith(RPC_PATH) && !active())) throw new Error('Сессия неактивна');
     const headers = Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, opts.headers || {});
-    const res = await fetch(SB_URL + path, Object.assign({}, opts, { headers }));
+    if (lease && path.startsWith('/rest/v1/feedback_') && opts.method) headers['X-Client-Info'] = 'te-v5/' + lease.feedback;
+    const signal = AbortSignal.timeout(path.startsWith(RPC_PATH) ? 9000 : 60000);
+    const res = await fetch(SB_URL + path, Object.assign({}, opts, { headers, signal }));
     if (res.status === 401 && !retried) { await refreshSession(); return api(path, opts, true); }
     if (!res.ok) {
       let msg = 'HTTP ' + res.status;
@@ -94,76 +128,211 @@ TE.Cloud = (function () {
     }
     return res;
   }
-  const isAdmin = () => !!(session && session.role === 'admin');
-  // Перемотка ×10 — только аккаунты Test1/Test2/Test3 и Admin, не будущие обычные игроки.
-  const canFastForward = () => !!(session && (session.role === 'admin' || /^test/i.test(session.username || '')));
+  const isAdmin = () => !!(lease && lease.admin && !ended);
+  const canFastForward = isAdmin;
   function loginToEmail(login) {
     const l = String(login || '').trim().toLowerCase();
     return l.includes('@') ? l : l + EMAIL_DOMAIN;
   }
 
-  // ---- Облачное сохранение ----
+  // Авторизация Supabase и право управлять игрой — разные вещи.
+  // Право выдаёт только te_claim при входе/открытии. Оно не попадает
+  // ни в localStorage, ни в сообщения соседним вкладкам, ни в снимок игры.
+  const PING_MS = 5000, CHECK_MS = 12000, RPC_PATH = '/rest/v1/rpc/';
+  let lease = null, seq = 0, ended = false, closing = false, blocked = false;
+  let confirmed = 0, confirmedWall = 0, lastPing = 0, checking = null, netVersion = 0;
+  let paused = 0, offlineSince = null, leaseTimer, pollTimer, channel, latestEpoch = 0;
   let game = null, pendingSave = null, autosave = false, saving = null, saveAgain = false;
-  let resetting = false;   // идёт сброс прогресса: никакие сохранения (автосейв, pagehide, keepalive) не должны вернуть старое состояние в облако
+  let resetting = false, lastTick = -Infinity;
   let lastSig = '', dirty = false, firstDirtyAt = 0, lastChangeAt = 0, lastStep = null, lastSavedAt = 0, saveTimer = null;
-  async function fetchCloudSave() {
-    const res = await api('/rest/v1/game_saves?select=save_data,updated_at&user_id=eq.' + session.user.id, { headers: { Accept: 'application/json' } });
-    const rows = await res.json();
-    return rows && rows[0] ? rows[0] : null;
+
+  // A throttled/frozen tab verifies ownership BEFORE any catch-up. If still
+  // valid, elapsed hidden time counts. A known network outage never does.
+  function permittedNow() { return (offlineSince ?? performance.now()) - paused; }
+  function age() { return Math.max(performance.now() - confirmed, Date.now() - confirmedWall); }
+  function active() { return !!lease && !ended && !closing && !resetting && !blocked && age() < CHECK_MS; }
+  function panel(text) {
+    let node = document.getElementById('sessionPanel');
+    if (!text) { if (node) node.remove(); return; }
+    if (!node) {
+      node = el('<div id="sessionPanel" class="cl-overlay" role="alertdialog" aria-modal="true" aria-labelledby="sessionText" style="z-index:2147483647"><section class="paper" style="padding:30px;text-align:center"><h2 id="sessionText" style="font:26px Kurale,serif;margin:0"></h2></section></div>');
+      document.body.appendChild(node);
+      if (document.activeElement) document.activeElement.blur();
+    }
+    node.querySelector('h2').textContent = text;
   }
-  function saveRow(snap) {
-    return { user_id: session.user.id, username: session.username, save_data: snap, era: snap.era || 1, step: (snap.step || 0) + 1, updated_at: new Date().toISOString() };
+  for (const type of ['keydown','keyup','keypress','pointerdown','pointerup','pointermove','mousedown','mouseup','click','dblclick','contextmenu','touchstart','touchmove','touchend','wheel','input','submit','paste','drop']) {
+    addEventListener(type, e => {
+      if (!ended && (!lease || active())) return;
+      e.stopImmediatePropagation();
+      if (e.cancelable && !e.ctrlKey && !e.metaKey) e.preventDefault();
+    }, { capture: true, passive: false });
   }
+  function stopSession(reason) {
+    if (ended) return;
+    ended = true;
+    autosave = saveAgain = false;
+    clearInterval(leaseTimer); clearInterval(saveTimer); clearInterval(pollTimer);
+    if (channel) channel.close();
+    if (game) game.stopLoop();
+    closeModal('chatModal');
+    closeModal('feedbackModal');
+    document.getElementById('clLightbox')?.remove();
+    if (document.getElementById('adminModal')) closeModal('adminModal');
+    if (reason === 'closed') return;
+    panel(reason === 'stale' ? 'Вы вошли в другой сессии' :
+      reason === 'legacy' ? 'Скоро. Партия сохранена.' :
+      reason === 'invalid' ? 'Не удалось подтвердить сохранение. Откройте игру снова.' :
+      'Сессия истекла. Откройте игру снова.');
+    for (const n of document.body.children) if (n.id !== 'sessionPanel') n.inert = true;
+  }
+  function unavailable() {
+    if (!lease || ended || closing || resetting) return;
+    netVersion++;
+    blocked = true;
+    if (offlineSince === null) offlineSince = performance.now();
+    panel('Нет связи с сервером. Игра приостановлена…');
+  }
+  function confirmLease(started) {
+    const now = performance.now();
+    if (offlineSince !== null) { paused += now - offlineSince; offlineSince = null; }
+    confirmed = started; confirmedWall = Date.now() - (now - started);
+    blocked = false;
+    panel(null);
+  }
+  const postJSON = data => ({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  function requestBody(op, snap = null) {
+    return {p_op:op, p_epoch:lease.epoch, p_token:lease.token, p_seq:op === 'heartbeat' ? 0 : ++seq, p_save:snap};
+  }
+  async function leaseRPC(op, snap = null, reauth = null) {
+    const opts = postJSON(requestBody(op, snap));
+    if (reauth) opts.headers.Authorization = 'Bearer ' + reauth.access_token;
+    const res = await api(RPC_PATH + 'te_session', opts);
+    const out = await res.json();
+    if (out && out.ok === true) return;
+    const reason = out && out.reason || 'invalid';
+    if (!ended && (op === 'close' || op === 'reset' || (!closing && !resetting)) && reason !== 'password') stopSession(reason);
+    throw new Error(reason === 'password' ? 'Нужно снова подтвердить пароль.' : 'Сессия не подтверждена');
+  }
+  function ping(force = false) {
+    const t = performance.now();
+    if (!lease || ended || closing || resetting || checking || (!force && t-lastPing < PING_MS)) return;
+    lastPing = t;
+    if (age() >= CHECK_MS) blocked = true;
+    const version = netVersion;
+    checking = leaseRPC('heartbeat').then(() => {
+      if (ended || closing || resetting || version !== netVersion || performance.now()-t >= CHECK_MS) return;
+      confirmLease(t);
+    }).catch(e => {
+      if ([400,401,403].includes(e.status)) stopSession('revoked');
+      else unavailable();
+    }).finally(() => {
+      checking = null;
+      if (version !== netVersion && blocked && offlineSince === null) ping(true);
+    });
+  }
+  function revalidate() {
+    if (!lease || ended || closing || resetting) return;
+    if (checking && !blocked) netVersion++;
+    blocked = true;
+    ping(true);
+  }
+  async function acquire() {
+    const t = performance.now();
+    const res = await api(RPC_PATH + 'te_claim', postJSON({}));
+    const data = await res.json();
+    if (!data || data.ok !== true || !Number.isSafeInteger(data.epoch) || data.epoch < 1 || !data.token ||
+        !Object.hasOwn(data, 'save_data') || (data.user_id && data.user_id !== session.user.id)) {
+      throw new Error('Сервер не подтвердил игровую сессию');
+    }
+    session.username = data.username || session.username;
+    session.role = data.admin === true ? 'admin' : 'tester';
+    if (channel) channel.postMessage({uid:session.user.id, epoch:data.epoch});
+    const s = data.save_data;
+    if (data.legacy || (s && (s.era >= 2 || (s.state && s.state.era >= 2)))) {
+      showBusy('Скоро. Ваша партия следующей эпохи сохранена.', true);
+      overlay.querySelector('#authRetry').hidden = true;
+      return false;
+    }
+    lease = {epoch:data.epoch, token:data.token, feedback:data.feedback_id, admin:data.admin === true};
+    if (latestEpoch > lease.epoch) { stopSession('stale'); return false; }
+    pendingSave = s;
+    confirmLease(t);
+    lastPing = t;
+    leaseTimer = setInterval(ping, 1000);
+    addEventListener('pagehide', leave);
+    addEventListener('offline', unavailable);
+    addEventListener('online', revalidate);
+    addEventListener('focus', revalidate);
+    document.addEventListener('resume', revalidate);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) revalidate();
+      else if (active() && game) { game.flushElapsed?.(); saveNow(); }
+    }, true);
+    return true;
+  }
+  try {
+    channel = new BroadcastChannel('te_game_v5');
+    channel.onmessage = ({data}) => {
+      if (!session || !data || data.uid !== session.user.id || !Number.isSafeInteger(data.epoch)) return;
+      latestEpoch = Math.max(latestEpoch, data.epoch);
+      if (lease && latestEpoch > lease.epoch) stopSession('stale');
+    };
+  } catch (_) { /* heartbeat remains authoritative on unsupported browsers */ }
+
+  // Снимки идут по очереди. При закрытии увеличенный p_seq делает более
+  // раннюю, задержанную в сети запись безвредной даже при обгоне запроса.
   function sigOf(snap) {
     return JSON.stringify([snap.state, snap.quests, snap.buildings, snap.tiles, snap.fog], (k, v) => (k === 'prodProgress' || k === 'growT' || k === 'nextRun' || k === 'burnLeft') ? undefined : v);
   }
   async function saveNow(snap) {
-    if (!game || !autosave || !session || resetting) return false;
+    if (!game || !autosave || !active()) return false;
     if (saving) { saveAgain = true; return saving; }
     snap = snap || game.snapshot();
     setCloudStatus('sync');
-    saving = (async () => {
-      try {
-        await api('/rest/v1/game_saves?on_conflict=user_id', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify(saveRow(snap)),
-        });
-        dirty = false; firstDirtyAt = 0; lastSavedAt = Date.now(); lastSig = sigOf(snap);
-        setCloudStatus('ok');
-        return true;
-      } catch (e) {
-        console.warn('[cloud] сохранение не удалось:', e.message);
-        setCloudStatus('error', e.message);
-        return false;
-      }
-    })();
-    const ok = await saving;
-    saving = null;
-    if (saveAgain) { saveAgain = false; setTimeout(() => saveNow(), 300); }
-    return ok;
+    saving = leaseRPC('save', snap).then(() => {
+      dirty = false; firstDirtyAt = 0; lastSavedAt = Date.now(); lastSig = sigOf(snap);
+      setCloudStatus('ok');
+      return true;
+    }).catch(e => {
+      if (!ended) { dirty = true; setCloudStatus('error',playerHelp('save',e)); unavailable(); }
+      return false;
+    }).finally(() => {
+      saving = null;
+      if (saveAgain) { saveAgain = false; setTimeout(() => saveNow(), 300); }
+    });
+    return saving;
   }
   function autosaveTick() {
-    if (!game || !autosave || resetting) return;
-    let snap;
-    try { snap = game.snapshot(); } catch (e) { console.warn('[cloud] снимок не удался:', e); return; }
-    const now = Date.now();
-    if (lastStep !== null && snap.step !== lastStep) { lastStep = snap.step; saveNow(snap); return; }   // веха: новый шаг обучения
+    ping();
+    if (!game || !autosave || !active() || performance.now()-lastTick < 1250) return;
+    lastTick = performance.now();
+    const snap = game.snapshot(), now = Date.now();
+    if (lastStep !== null && snap.step !== lastStep) { lastStep = snap.step; saveNow(snap); return; }
     lastStep = snap.step;
     const sig = sigOf(snap);
     if (sig !== lastSig) { lastSig = sig; lastChangeAt = now; if (!dirty) { dirty = true; firstDirtyAt = now; } }
-    if (dirty && !saving && (now - lastChangeAt >= 4000 || now - firstDirtyAt >= 15000)) saveNow(snap);
+    if (!saving && ((dirty && (now-lastChangeAt >= 4000 || now-firstDirtyAt >= 15000)) ||
+        (lastSavedAt && now-lastSavedAt >= 30000))) saveNow(snap);
   }
-  function saveOnLeave() {
-    if (!game || !autosave || !session || !dirty || resetting) return;
+  function leave() {
+    if (ended || !lease || closing || resetting) return;
+    if (game && active()) game.flushElapsed?.();
+    const autosaveOnClose = autosave;
+    closing = true;
+    stopSession('closed');
+    // Never resume a closed page from bfcache or claim on focus/thaw.
+    addEventListener('pageshow', ev => { if (ev.persisted) panel('Сессия завершена. Откройте игру снова.'); });
     try {
-      const body = JSON.stringify(saveRow(game.snapshot()));
-      if (body.length > 60000) { saveNow(); return; }   // keepalive ограничен 64 КБ
-      fetch(SB_URL + '/rest/v1/game_saves?on_conflict=user_id', {
-        method: 'POST', keepalive: true, body,
-        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      });
-    } catch (e) { /* страница закрывается */ }
+      let snap = null;
+      if (autosaveOnClose && game) snap = game.snapshot();
+      const req = requestBody('close',snap);
+      if (new Blob([JSON.stringify(req)]).size > 60000) req.p_save = null;
+      const opts = postJSON(req);
+      opts.keepalive = true;
+      Object.assign(opts.headers,{apikey:SB_KEY, Authorization:'Bearer '+session.access_token});
+      fetch(SB_URL + RPC_PATH + 'te_session',opts).catch(() => {});
+    } catch (_) { /* сервер закроет право по истечении 90 с */ }
   }
 
   // ---- Окно входа ----
@@ -205,14 +374,14 @@ TE.Cloud = (function () {
       btn.disabled = true;
       try {
         const s = await authPost('password', { email: loginToEmail(login), password: pass });
-        writeSession(s);
+        writeSession(s, true);
         overlay.querySelector('#authPass').value = '';
         await afterLogin();
       } catch (err) {
         if (err.status === 400 || err.status === 401 || err.code === 'invalid_credentials') errEl.textContent = 'Неверный логин или пароль.';
         else if (err instanceof TypeError) errEl.textContent = 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.';
         else if (err.status === 429) errEl.textContent = 'Слишком много попыток. Подождите минуту.';
-        else errEl.textContent = 'Не удалось войти: ' + err.message;
+        else errEl.textContent = 'Не удалось войти. ' + playerHelp('login', err);
       } finally { btn.disabled = false; }
     });
     overlay.querySelector('#authRetry').addEventListener('click', () => afterLogin());
@@ -235,11 +404,10 @@ TE.Cloud = (function () {
   async function afterLogin() {
     showBusy('Загружаем сохранение «' + session.username + '»…');
     try {
-      const row = await fetchCloudSave();
-      pendingSave = row ? row.save_data : null;
+      if (!await acquire()) return;
     } catch (e) {
-      if (e.status === 401 || e.status === 400) { writeSession(null); showForm(); overlay.querySelector('#authErr').textContent = 'Сессия истекла. Войдите снова.'; return; }
-      showBusy('Не удалось загрузить сохранение: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message), true);
+      if (e.status === 401 || e.status === 403) { writeSession(null); showForm(); overlay.querySelector('#authErr').textContent = 'Сессия истекла. Войдите снова.'; return; }
+      showBusy('Не удалось загрузить сохранение. ' + playerHelp('load', e), true);
       return;   // без загрузки игру не стартуем, чтобы не затереть облачный прогресс новой партией
     }
     applyRoleGating();
@@ -259,11 +427,11 @@ TE.Cloud = (function () {
   let dock = null;
   function buildDock() {
     dock = el('<div id="cloudDock" class="wood">' +
-      '<div class="cl-user" title="Аккаунт: ' + esc(session.username) + (isAdmin() ? ' (администратор)' : ' (тестировщик)') + '">' + ico('user') + '<span class="cl-uname">' + esc(session.username) + '</span></div>' +
+      '<div class="cl-user" title="Аккаунт: ' + esc(session.username) + (isAdmin() ? ' (администратор)' : '') + '">' + ico('user') + '<span class="cl-uname">' + esc(session.username) + '</span></div>' +
       '<button id="cloudStatus" class="btn btn-icon cl-dbtn" title="Облачное сохранение">' + ico('cloud') + '</button>' +
       '<button id="feedbackBtn" class="btn btn-icon cl-dbtn" title="Жалобы и предложения">' + ico('message') + '</button>' +
       (canFastForward() ? '<button id="ffBtn" class="btn btn-icon cl-dbtn cl-ff" type="button" title="Перемотка ×10">×1</button>' : '') +
-      (!isAdmin() ? '<button id="chatBtn" class="btn btn-icon cl-dbtn" title="Диалог с администратором" hidden>' + ico('chat') + '<b id="chatBadge" class="cl-badge" hidden>0</b></button>' : '') +
+      (!isAdmin() ? '<button id="chatBtn" class="btn btn-icon cl-dbtn" title="Ответы на обращения" hidden>' + ico('chat') + '<b id="chatBadge" class="cl-badge" hidden>0</b></button>' : '') +
       (isAdmin() ? '<button id="adminBtn" class="btn btn-icon cl-dbtn" title="Панель администратора">' + ico('shield') + '<b id="adminBadge" class="cl-badge" hidden>0</b></button>' : '') +
       '<button id="logoutBtn" class="btn btn-icon cl-dbtn" title="Выйти (прогресс сохранится)">' + ico('logout') + '</button>' +
       '</div>');
@@ -327,7 +495,7 @@ TE.Cloud = (function () {
     resetDock.style.bottom = 'auto';
   }
   function openReset() {
-    if (!session || resetting) return;
+    if (!active()) return;
     const u = session.username;
     const m = openModal('resetModal', 'Сброс прогресса', 'warn',
       '<form id="rsForm" class="cl-form" novalidate autocomplete="on">' +
@@ -371,7 +539,7 @@ TE.Cloud = (function () {
   }
   // true — сохранение удалено и страница перезагружается; иначе текст ошибки (ничего не сброшено)
   async function resetProgress(password, onStage) {
-    if (!session || resetting) return 'Сброс уже выполняется.';
+    if (!active()) return 'Сессия неактивна.';
     const uid = session.user.id;
     const email = (session.user.email || (session.username.toLowerCase() + EMAIL_DOMAIN)).toLowerCase();
     // 1) пароль — напрямую в Supabase Auth; неверный пароль ничего не трогает
@@ -382,37 +550,26 @@ TE.Cloud = (function () {
       if (e.status === 400 || e.status === 401 || e.code === 'invalid_credentials') return 'Неверный пароль';
       if (e instanceof TypeError) return 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.';
       if (e.status === 429) return 'Слишком много попыток. Подождите минуту.';
-      return 'Не удалось проверить пароль: ' + e.message;
+      return 'Не удалось проверить пароль. ' + playerHelp('password', e);
     }
     if (!fresh || !fresh.user || fresh.user.id !== uid) return 'Неверный пароль';
-    // 2) с этого момента никакое сохранение старого состояния не уйдёт в облако
+    if (!active()) return 'Сессия неактивна.';
     resetting = true;
-    writeSession(fresh);   // свежие токены из проверки пароля — после перезагрузки вход сохранится
-    const wasAutosave = autosave;
-    autosave = false; saveAgain = false;
-    if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
-    if (dock) dock.querySelectorAll('button').forEach(b => { b.disabled = true; });
-    if (resetDock) resetDock.querySelector('#resetBtn').disabled = true;
-    if (saving) { try { await saving; } catch (e) { /* уже залогировано */ } }   // ждём сохранение, ушедшее до проверки пароля, иначе оно ляжет после удаления
+    saveAgain = false;
+    if (saving) await saving;
     onStage && onStage('Сбрасываем прогресс…');
-    // 3) удаляем только своё облачное сохранение и убеждаемся, что строки нет
     try {
-      const del = await api('/rest/v1/game_saves?user_id=eq.' + uid, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
-      if (del.status !== 200 && del.status !== 204) throw new Error('HTTP ' + del.status);
-      const chkRes = await api('/rest/v1/game_saves?select=user_id&user_id=eq.' + uid, { headers: { Accept: 'application/json' } });
-      const rows = await chkRes.json();
-      if (rows && rows.length) throw new Error('сохранение осталось в облаке');
+      // Both a fresh password login and the current fence are required. The
+      // server deletes the save and closes this exact lease atomically.
+      await leaseRPC('reset', null, fresh);
     } catch (e) {
-      console.warn('[cloud] сброс не удался:', e.message);
       resetting = false;
-      autosave = wasAutosave;
-      if (autosave && !saveTimer) { dirty = true; firstDirtyAt = Date.now(); saveTimer = setInterval(autosaveTick, 1500); }
-      if (dock) dock.querySelectorAll('button').forEach(b => { b.disabled = false; });
-      if (resetDock) resetDock.querySelector('#resetBtn').disabled = false;
-      return 'Не удалось сбросить прогресс: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message) + '. Прогресс не тронут.';
+      revalidate(); // a lost response might mean the reset already committed
+      return 'Не удалось подтвердить сброс. ' + playerHelp('reset', e);
     }
-    // 4) игра больше не считается; перезагрузка — вход сохранён, партия начнётся с первого шага
-    if (game && game.stopLoop) { try { game.stopLoop(); } catch (e) { /* перезагружаемся */ } }
+    if (ended) return 'Сессия завершена.';
+    writeSession(fresh);
+    stopSession('closed');
     onStage && onStage('Начинаем заново…');
     try { sessionStorage.setItem('te_reset_done', '1'); } catch (e) { /* без тоста */ }
     location.reload();
@@ -440,16 +597,28 @@ TE.Cloud = (function () {
     b.dataset.state = kind;
   }
   async function logout() {
-    if (resetting) return;
-    const btn = dock && dock.querySelector('#logoutBtn');
-    if (btn) btn.disabled = true;
-    if (game && game.stopLoop) game.stopLoop();   // игра перестаёт считаться (rAF и фоновый тикер), дальше — финальное сохранение
-    if (game && autosave) { dirty = true; await saveNow(game.snapshot()); }
-    autosave = false;
-    if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
-    try { if (session) await fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token } }); } catch (e) { /* выход локально */ }
+    if (!active()) return;
+    if (game) game.flushElapsed?.();
+    closing = true;
+    try {
+      await leaseRPC('close', game && autosave ? game.snapshot() : null);
+    } catch (e) {
+      closing = false;
+      if (!ended) { setCloudStatus('error',playerHelp('save',e)); unavailable(); }
+      return;
+    }
+    if (ended) return;
+    stopSession('closed');
+    const current = readSession();
+    if (!current || current.access_token === session.access_token) {
+      try {
+        await fetch(SB_URL + '/auth/v1/logout?scope=local', {method:'POST', signal:AbortSignal.timeout(4000),
+          headers:{apikey:SB_KEY,Authorization:'Bearer '+session.access_token}});
+      } catch (_) { /* explicit game close already succeeded */ }
+    }
     writeSession(null);
-    location.reload();
+    if (readSession()) panel('Вы вышли из игры. Откройте игру снова.');
+    else location.reload();
   }
 
   // ---- Подключение к игре (вызывает main.js) ----
@@ -459,32 +628,40 @@ TE.Cloud = (function () {
     o.classList.add('is-hiding');
     setTimeout(() => o.remove(), 400);
   }
-  function attach(g) {
+  async function attach(g) {
     game = g;
+    // Loading a large map can outlast the verification window. Never let
+    // temporary loss of connectivity turn an existing save into a new game.
+    while (!ended && !active()) {
+      ping();
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (ended) { game.stopLoop(); return; }
     // экран загрузки — до первого нарисованного кадра (main.js запускает цикл сразу после attach)
     requestAnimationFrame(() => requestAnimationFrame(hideOverlay));
     let restoredOk = true;
-    if (pendingSave) {
-      try { restoredOk = !!game.restore(pendingSave); } catch (e) { console.error('[cloud] восстановление не удалось:', e); restoredOk = false; }
+    if (pendingSave !== null) {
+      try {
+        restoredOk = !!(pendingSave && pendingSave.state && pendingSave.quests &&
+          pendingSave.fog && Array.isArray(pendingSave.fog.owned) && Array.isArray(pendingSave.tiles) &&
+          Array.isArray(pendingSave.workers) && game.restore(pendingSave));
+      } catch (e) { console.error('[cloud] восстановление не удалось:', e); restoredOk = false; }
       if (!restoredOk) {
         if (game.showToast) game.showToast('Облачное сохранение не загрузилось', 'error', 'Автосохранение выключено, чтобы не затереть прогресс. Сообщите через «Жалобы и предложения».');
         setCloudStatus('off', 'Сохранение не загрузилось — автосохранение выключено, облачный прогресс не тронут');
         return;
       }
-      if (game.showToast) game.showToast('Прогресс загружен', 'success', 'Аккаунт «' + session.username + '»: сохранение из облака.');
-      lastSavedAt = Date.parse(pendingSave.savedAt ? new Date(pendingSave.savedAt).toISOString() : '') || 0;
+      lastSavedAt = Number.isFinite(pendingSave.savedAt) ? pendingSave.savedAt : 0;
       setCloudStatus('ok');
     }
     pendingSave = null;
     autosave = true;
-    try { if (sessionStorage.getItem('te_reset_done')) { sessionStorage.removeItem('te_reset_done'); if (game.showToast) game.showToast('Прогресс сброшен', 'success', 'Аккаунт «' + session.username + '»: новая игра с первого шага.'); } } catch (e) { /* без тоста */ }
+    try { if (sessionStorage.getItem('te_reset_done')) { sessionStorage.removeItem('te_reset_done'); if (game.showToast) game.showToast('Прогресс сброшен', 'success', 'Начата новая игра.'); } } catch (e) { /* без тоста */ }
     try { const s0 = game.snapshot(); lastSig = sigOf(s0); lastStep = s0.step; } catch (e) { /* первый тик посчитает */ }
     if (!lastSavedAt) { dirty = true; firstDirtyAt = Date.now() - 12000; }   // новая партия — первое сохранение через пару секунд
     saveTimer = setInterval(autosaveTick, 1500);
-    addEventListener('pagehide', saveOnLeave);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeave(); });
-    if (isAdmin()) { refreshNewCount(); setInterval(refreshNewCount, 20000); }
-    else { pollChat(); setInterval(pollChat, 15000); }
+    if (isAdmin()) { refreshNewCount(); pollTimer = setInterval(refreshNewCount, 20000); }
+    else { pollChat(); pollTimer = setInterval(pollChat, 15000); }
   }
 
   // ---- Общие модальные окна ----
@@ -525,7 +702,7 @@ TE.Cloud = (function () {
     return {
       era: st.era || 1, step: g.quests ? g.quests.i + 1 : null, stepId: q ? q.id : 'done', stepTitle: q ? q.title : '',
       resources: res, storageCap: st.storageCap, workersTotal: st.workersTotal, buildings: blds,
-      url: location.href, userAgent: navigator.userAgent, viewport: innerWidth + 'x' + innerHeight, clientTime: new Date().toISOString(),
+      url: location.origin + location.pathname, userAgent: navigator.userAgent, viewport: innerWidth + 'x' + innerHeight, clientTime: new Date().toISOString(),
     };
   }
   function guessType(name) {
@@ -536,6 +713,7 @@ TE.Cloud = (function () {
   const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes()) + '-' + p(d.getSeconds()); };
   const fmtSize = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
   function openFeedback() {
+    if (!active()) return;
     const files = [];
     const m = openModal('feedbackModal', 'Жалобы и предложения', 'message',
       '<form id="fbForm" class="cl-form" novalidate>' +
@@ -618,10 +796,10 @@ TE.Cloud = (function () {
         });
         closeModal('feedbackModal');
         const g = game || TE.game;
-        if (g && g.showToast) g.showToast('Обращение отправлено', 'success', 'Спасибо! Мы прочитаем его и ответим исправлением.');
+        if (g && g.showToast) g.showToast('Обращение отправлено', 'success', 'Спасибо за помощь гильдии!');
         if (isAdmin()) refreshNewCount();
       } catch (ex) {
-        err.textContent = 'Не удалось отправить: ' + (ex instanceof TypeError ? 'нет связи с сервером' : ex.message);
+        err.textContent = 'Обращение не отправлено. ' + playerHelp('report', ex);
         btn.innerHTML = sendLabel; btn.disabled = false;
       }
     });
@@ -646,7 +824,7 @@ TE.Cloud = (function () {
     } catch (e) { /* бейдж обновится позже */ }
   }
   function openAdmin(tab) {
-    if (!isAdmin()) return;
+    if (!active() || !isAdmin()) return;
     const m = openModal('adminModal', 'Панель администратора', 'shield',
       '<nav class="cl-tabs"><button class="cl-tab" data-tab="res">' + ico('box') + '<span>Ресурсы</span></button>' +
       '<button class="cl-tab" data-tab="fb">' + ico('inbox') + '<span>Обращения</span><b id="admTabBadge" class="cl-badge" hidden>0</b></button></nav>' +
@@ -682,7 +860,7 @@ TE.Cloud = (function () {
     body.querySelectorAll('.cl-res-row').forEach(row => {
       const k = row.dataset.k;
       const give = (n) => {
-        if (!isAdmin() || !Number.isFinite(n) || !n) return;
+        if (!active() || !isAdmin() || !Number.isFinite(n) || !n) return;
         game.state[k] = Math.max(0, (game.state[k] || 0) + n);
         if (game.renderUI) game.renderUI();
         updateResValues(body);
@@ -699,7 +877,13 @@ TE.Cloud = (function () {
     if (!game || !game.state) return;
     body.querySelectorAll('[data-val]').forEach(n => { const v = String(Math.floor(game.state[n.dataset.val] || 0)); if (n.textContent !== v) n.textContent = v; });
   }
+  function reportFiles(row) {
+    if (!row.user_id || !Array.isArray(row.attachments)) return [];
+    return row.attachments.filter(a => typeof a?.path === 'string' &&
+      a.path.startsWith(row.user_id + '/') && /^\d+_\d+_[A-Za-z0-9._-]+$/.test(a.path.slice(row.user_id.length + 1)));
+  }
   async function renderReports(body) {
+    if (!active() || !isAdmin()) return;
     body.dataset.view = 'fb';
     body.innerHTML = '<div class="cl-fb-top"><span id="fbCount">Загрузка…</span><button id="fbRefresh" class="btn btn-secondary btn-sm">' + ico('refresh') + '<span>Обновить</span></button></div><div id="fbList" class="cl-fb-list"></div>';
     body.querySelector('#fbRefresh').addEventListener('click', () => renderReports(body));
@@ -713,8 +897,7 @@ TE.Cloud = (function () {
     } catch (e) { count.textContent = 'Не удалось загрузить обращения: ' + e.message; return; }
     const nNew = rows.filter(r => r.status === 'new').length;
     count.textContent = rows.length ? 'Всего: ' + rows.length + (nNew ? ' · новых: ' + nNew : '') : 'Обращений пока нет.';
-    const paths = [];
-    rows.forEach(r => (r.attachments || []).forEach(a => a && a.path && paths.push(a.path)));
+    const paths = rows.flatMap(r => reportFiles(r).map(a => a.path));
     const signed = {};
     if (paths.length) {
       try {
@@ -729,8 +912,8 @@ TE.Cloud = (function () {
       const c = r.game_context || {};
       const when = new Date(r.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
       const ctx = [c.era ? 'Эпоха ' + c.era : '', c.step ? 'шаг ' + c.step + (c.stepTitle ? ' «' + c.stepTitle + '»' : '') : '', c.viewport ? 'экран ' + c.viewport : ''].filter(Boolean).join(' · ');
-      const resLine = c.resources ? Object.keys(c.resources).filter(k => c.resources[k]).map(k => esc(resName(k)) + ' ' + c.resources[k]).join(', ') : '';
-      const atts = (r.attachments || []).map(a => {
+      const resLine = c.resources ? Object.keys(c.resources).filter(k => c.resources[k]).map(k => esc(resName(k)) + ' ' + esc(c.resources[k])).join(', ') : '';
+      const atts = reportFiles(r).map(a => {
         const u = signed[a.path];
         if (!u) return '<span class="cl-att is-missing" title="Файл недоступен">' + ico('file') + '<span>' + esc(a.name) + '</span></span>';
         if (/^image\//.test(a.type || '')) return '<button class="cl-att cl-thumb" data-full="' + esc(u) + '" title="' + esc(a.name) + ' — открыть"><img src="' + esc(u) + '" alt="' + esc(a.name) + '" loading="lazy"></button>';
@@ -761,11 +944,17 @@ TE.Cloud = (function () {
       const reset = () => { delBox.innerHTML = '<button class="btn btn-ghost btn-sm cl-ghost cl-del" data-del>' + ico('trash') + '<span>Удалить</span></button>'; bind(); };
       function bind() {
         delBox.querySelector('[data-del]').addEventListener('click', () => {
-          delBox.innerHTML = '<span class="cl-confirm">Точно удалить?</span><button class="btn btn-danger btn-sm" data-yes>Да</button><button class="btn btn-ghost btn-sm cl-ghost" data-no>Отмена</button>';
+          delBox.innerHTML = '<span class="cl-confirm">Удалить вместе с перепиской и вложениями?</span><button class="btn btn-danger btn-sm" data-yes>Да</button><button class="btn btn-ghost btn-sm cl-ghost" data-no>Отмена</button>';
           delBox.querySelector('[data-no]').addEventListener('click', reset);
           delBox.querySelector('[data-yes]').addEventListener('click', async (ev) => {
             ev.target.disabled = true; ev.target.textContent = 'Удаляем…';
-            try { await deleteReport(row); await renderReports(body); refreshNewCount(); if (game && game.showToast) game.showToast('Обращение удалено', 'success', 'Вместе с перепиской и вложениями.'); }
+            try {
+              const clean = await deleteReport(row);
+              if (!active()) return;
+              await renderReports(body); refreshNewCount();
+              game?.showToast?.('Обращение удалено', clean ? 'success' : 'info',
+                clean ? 'Вместе с перепиской и вложениями.' : 'Часть вложений могла остаться в хранилище.');
+            }
             catch (e) { reset(); if (game && game.showToast) game.showToast('Не удалось удалить', 'error', e.message); }
           });
         });
@@ -787,13 +976,24 @@ TE.Cloud = (function () {
       (st.n ? '<b class="cl-cnt">' + st.n + '</b>' : '') + (st.unread ? '<b class="cl-badge cl-unread" title="Новые ответы игрока">' + st.unread + '</b>' : '') + '</button>';
   }
   async function deleteReport(row) {
-    const paths = (row.attachments || []).map(a => a && a.path).filter(Boolean);
-    if (paths.length) {
-      await api('/storage/v1/object/' + BUCKET, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) });
-    }
-    const res = await api('/rest/v1/feedback_reports?id=eq.' + row.id, { method: 'DELETE', headers: { Prefer: 'return=representation', Accept: 'application/json' } });
+    if (!active() || !isAdmin() || !row?.id) throw new Error('Недоступно');
+    // Never remove files on a denied, stale, or ambiguous report deletion.
+    const res = await api('/rest/v1/feedback_reports?id=eq.' + encodeURIComponent(row.id), {
+      method: 'DELETE', headers: { Prefer: 'return=representation', Accept: 'application/json' }
+    });
     const gone = await res.json();
-    if (!gone.length) throw new Error('нет прав или обращение уже удалено');
+    if (gone.length !== 1 || gone[0].id !== row.id) throw new Error('нет прав или обращение уже удалено');
+    const removed = gone[0];
+    if (removed.user_id !== row.user_id) return false;
+    if (!removed.attachments) return true;
+    const paths = reportFiles(removed).map(a => a.path);
+    if (paths.length !== removed.attachments.length) return false;
+    if (!paths.length) return true;
+    try {
+      const stored = await api('/storage/v1/object/' + BUCKET, { method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) });
+      return (await stored.json()).length === paths.length;
+    } catch { return false; }
   }
 
   // ---- Диалог по обращению (админ ↔ автор) ----
@@ -806,6 +1006,7 @@ TE.Cloud = (function () {
   }
   // threads: [{ id, title, description, author }]; selId — открытая ветка
   function openChat(threads, selId, title, onClose) {
+    if (!active()) return;
     let cur = threads.find(t => t.id === selId) || threads[0], timer = null, lastKey = '', busy = false;
     const sel = threads.length > 1 ? '<label class="cl-field cl-chat-sel"><span>Обращение</span><select id="chSel" class="cl-status">' +
       threads.map(t => '<option value="' + esc(t.id) + '"' + (t.id === cur.id ? ' selected' : '') + '>' + esc(t.title) + '</option>').join('') + '</select></label>' : '';
@@ -818,11 +1019,13 @@ TE.Cloud = (function () {
       m.querySelector('#chSum').innerHTML = '<b>' + esc(cur.title) + '</b>' + (cur.author ? ' <span>· ' + esc(cur.author) + '</span>' : '') + '<p>' + esc(String(cur.description || '').slice(0, 400)) + '</p>';
     }
     async function load(force) {
-      if (busy) return; busy = true;
+      if (busy || !active() || !m.isConnected) return;
+      const requested = cur.id;
+      busy = true;
       try {
         const res = await api('/rest/v1/feedback_messages?select=*&report_id=eq.' + cur.id + '&order=created_at.asc', { headers: { Accept: 'application/json' } });
         const rows = await res.json();
-        if (!document.getElementById('chatModal')) return;
+        if (!active() || !m.isConnected || cur.id !== requested) return;
         const key = cur.id + ':' + rows.map(r => r.id + (isAdmin() ? r.read_by_tester : r.read_by_admin)).join(',');
         if (force || key !== lastKey) {
           const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60 || !lastKey;
@@ -835,11 +1038,11 @@ TE.Cloud = (function () {
         }
         const other = isAdmin() ? 'tester' : 'admin', col = isAdmin() ? 'read_by_admin' : 'read_by_tester';
         if (rows.some(r => r.sender_role === other && !r[col])) { await markRead(cur.id); if (isAdmin()) refreshNewCount(); else pollChat(); }
-      } catch (e) { err.textContent = 'Не удалось обновить переписку: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message); }
-      finally { busy = false; }
+      } catch (e) { err.textContent = 'Не удалось обновить переписку. ' + playerHelp('chat', e); }
+      finally { busy = false; if (requested !== cur.id) load(true); }
     }
     const selEl = m.querySelector('#chSel');
-    if (selEl) selEl.addEventListener('change', () => { cur = threads.find(t => t.id === selEl.value) || cur; lastKey = ''; summary(); load(true); });
+    if (selEl) selEl.addEventListener('change', () => { cur = threads.find(t => t.id === selEl.value) || cur; lastKey = ''; log.replaceChildren(); summary(); load(true); });
     async function send() {
       const body = txt.value.trim();
       if (!body) return;
@@ -849,14 +1052,14 @@ TE.Cloud = (function () {
           body: JSON.stringify({ report_id: cur.id, sender_id: session.user.id, sender_username: session.username, sender_role: isAdmin() ? 'admin' : 'tester', body }) });
         txt.value = '';
         lastKey = ''; await load(true); log.scrollTop = log.scrollHeight;
-      } catch (e) { err.textContent = 'Не отправлено: ' + (e instanceof TypeError ? 'нет связи с сервером' : e.message); }
+      } catch (e) { err.textContent = 'Сообщение не отправлено. ' + playerHelp('chat', e); }
       btn.disabled = false; txt.focus();
     }
     m.querySelector('#chForm').addEventListener('submit', e => { e.preventDefault(); send(); });
     txt.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
     summary(); load(true);
     timer = setInterval(() => load(false), 5000);
-    modalHooks.chatModal = () => { clearInterval(timer); if (onClose) onClose(); };
+    modalHooks.chatModal = () => { clearInterval(timer); if (onClose && active()) onClose(); };
     setTimeout(() => txt.focus(), 40);
   }
   function openAdminChat(row, onClose) {
@@ -869,24 +1072,25 @@ TE.Cloud = (function () {
       const res = await api('/rest/v1/feedback_reports?select=id,title,description&id=in.(' + ids.join(',') + ')', { headers: { Accept: 'application/json' } });
       const byId = {}; (await res.json()).forEach(r => { byId[r.id] = r; });
       const threads = ids.filter(id => byId[id]).map(id => ({ id, title: byId[id].title, description: byId[id].description, author: '' }));
-      if (threads.length) openChat(threads, threads[0].id, 'Диалог с администратором', pollChat);
-    } catch (e) { if (game && game.showToast) game.showToast('Чат не открылся', 'error', e.message); }
+      if (threads.length) openChat(threads, threads[0].id, 'Ответы на обращения', pollChat);
+    } catch (e) { if (game && game.showToast) game.showToast('Чат не открылся', 'error', playerHelp('chat', e)); }
   }
   // Игрок: ветки, где администратор уже писал. Кнопка в панели появляется только после первого сообщения администратора.
   async function pollChat() {
-    if (isAdmin() || !session || !dock) return;
+    if (!active() || isAdmin() || !session || !dock) return;
     try {
       const res = await api('/rest/v1/feedback_messages?select=id,report_id,read_by_tester&sender_role=eq.admin&order=created_at.desc', { headers: { Accept: 'application/json' } });
       const rows = await res.json();
+      if (!active()) return;
       const ids = []; rows.forEach(r => { if (!ids.includes(r.report_id)) ids.push(r.report_id); });
       chatReportIds = ids;
       const unread = rows.filter(r => !r.read_by_tester).length;
       const btn = dock.querySelector('#chatBtn'), bd = dock.querySelector('#chatBadge');
       btn.hidden = !ids.length;
       bd.textContent = unread > 99 ? '99+' : String(unread); bd.hidden = !unread;
-      btn.title = unread ? 'Диалог с администратором — новых сообщений: ' + unread : 'Диалог с администратором';
-      const fresh = rows.filter(r => !r.read_by_tester && (!chatKnown || !chatKnown.has(r.id)));
-      if (fresh.length && game && game.showToast && !document.getElementById('chatModal')) game.showToast('Сообщение от администратора', 'info', 'Откройте «Диалог» в панели слева.');
+      btn.title = unread ? 'Ответы на обращения — новых сообщений: ' + unread : 'Ответы на обращения';
+      const fresh = rows.filter(r => !r.read_by_tester && chatKnown && !chatKnown.has(r.id));
+      if (fresh.length && game && game.showToast && !document.getElementById('chatModal')) game.showToast('Пришёл ответ на обращение', 'info', 'Откройте «Ответы на обращения» на панели слева.');
       chatKnown = new Set(rows.map(r => r.id));
     } catch (e) { /* повторим через 15 с */ }
   }
@@ -906,7 +1110,7 @@ TE.Cloud = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   return {
-    ready, attach, tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin, openReset,
+    ready, attach, active, permittedNow, keepalive: () => ping(), tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin, openReset,
     get resetting() { return resetting; },
     get session() { return session ? { username: session.username, role: session.role, userId: session.user.id } : null; },
   };

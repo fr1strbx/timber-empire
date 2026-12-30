@@ -80,8 +80,8 @@ window.TE = window.TE || {};
         const cur = q ? Wg.sec(`Шаг ${qi + 1} из ${Q.length}: ${step(q.title)}`,
           `<p class="w-text">${TE.iconize(q.hint || '')}</p>
            <ul class="w-checks">${c.sel.questItems(q).map(it => Wg.check(it.cur >= it.max, it.name, Wg.bar(it.cur, it.max, '', { goodWhenFull: true, num: true, unit: it.unit }))).join('')}</ul>
-           <div class="w-actions">${Wg.act('Слово Торвальда', 'btn-secondary btn-sm', 'replay', 'chat', !!q.dialog)}</div>`, 'w-span2', 'flag')
-          : Wg.sec('Обучение пройдено', `<p class="w-text">Все поручения Торвальда выполнены. ${c.s.era >= 2 ? 'Открыта Эпоха 2 — доход ×5.' : 'Осталось сдать Торговый тракт.'}</p>
+           <div class="w-actions">${Wg.act('Слово Гордея', 'btn-secondary btn-sm', 'replay', 'chat', !!q.dialog)}</div>`, 'w-span2', 'flag')
+          : Wg.sec('Обучение пройдено', `<p class="w-text">Все поручения Гордея выполнены. ${c.s.era1Completed ? 'Обоз в Городе. Следующая эпоха — скоро.' : 'Осталось сдать Торговый тракт.'}</p>
              <div class="w-actions">${Wg.act('К тракту', 'btn-gold btn-sm', 'open', 'door', true, 'data-arg="tract"')}</div>`, 'w-span2', 'crown');
         const list = `<ol class="w-steps">${Q.map((x, i) => `<li class="${i < qi ? 'is-done' : i === qi ? 'is-cur' : ''}"><span class="q-check">${i < qi ? I('check') : ''}</span><span>${i + 1}. ${step(x.title)}</span></li>`).join('')}</ol>`;
         return `<div class="w-grid cols-3">${hqEra2Sec(c)}${cur}${Wg.sec('Журнал поручений', list, '', 'book')}</div>`;
@@ -147,7 +147,6 @@ window.TE = window.TE || {};
             ['Построено хижин', `${c.sel.countBuildings('workers_hut')}`],
             ...(c.s.era >= 2 ? [['Доходных домов (+6)', `${c.sel.countBuildings('tenement')}`]] : []),
             ['Бонус каждой хижины', '+2 рабочих к лимиту'],
-            ['Ручная рубка', 'отключена (рубит артель)'],
           ]), '')}
           ${Wg.sec('Состояние артели',
             Wg.kpis([
@@ -169,7 +168,7 @@ window.TE = window.TE || {};
                ${Wg.act('Отправить работать', 'btn-primary', 'send-work', 'axe', canWork)}
                ${Wg.act('Отправить отдыхать', 'btn-secondary', 'send-rest', 'home', canRest)}
              </div>
-             ${!sendOk ? Wg.note('Сначала дострой учебную дорогу до моста. Торвальд сам покажет, когда отправлять артель.') : ''}
+             ${!sendOk ? Wg.note('Сначала дострой учебную дорогу до моста. Гордей сам покажет, когда отправлять артель.') : ''}
              ${sendOk && !canWork ? Wg.note('Все рабочие уже отправлены на работу. Построй ещё одну Хижину рабочих (+2 чел.) или отправь кого-то отдыхать.') : ''}
              ${!canRest ? Wg.note('На делянках сейчас нет дровосеков — все свободны и отдыхают в хижине.') : ''}`,
             'w-span3 is-target-sec', 'axe')}
@@ -307,7 +306,7 @@ window.TE = window.TE || {};
           ${Wg.sec('Обоз работает сам', Wg.rows([['Состояние', !has ? Wg.status(false, 'нет пункта') : active ? Wg.status(true, 'вывозит излишки') : Wg.status(false, 'ждёт ≥18 брёвен сверх резерва')],
             ['Рейс каждые 2,4 с', `${TE.UI.cost({ logs: 2 })} → ${TE.UI.cost({ coins: c.sel.exportEarn() })}`], ['Порог', '18 брёвен на складе'], ['Резерв брёвен', keep ? `${keep}` : 'нет']]), '', 'wagon')}
           ${Wg.sec('Что влияет на доход', Wg.rows([['Оптовые обозы', c.sel.hasTech('wholesale_wagons') ? Wg.status(true, '×1,5') : 'не изучены'], ['Множитель эпохи', `×${s.incomeMult}`]])
-            + Wg.note('Клерк не нужен: пункт работает сам, если есть дорога до склада. Порог автоэкспорта задан игрой.'), '', 'star')}
+            + Wg.note('Соедини пункт со складом. Обоз вывезет два бревна, когда на складе будет хотя бы 18 и хватит запаса на нужды гильдии.'), '', 'star')}
         </div>`;
       } },
       { id: 'barter', label: 'Рынок камня', icon: 'scales', target: (c) => c.sel.questGoal && c.sel.questGoal() === 'mega' && c.s.barteredLogs < 250, render(c) {
@@ -316,7 +315,7 @@ window.TE = window.TE || {};
           ${Wg.sec('Бартер', !has ? Wg.note(`Построй Рынок камня${c.sel.hasTech('stone_craft') ? '' : ' (нужна технология «Каменное ремесло»)'}.`, 'bad')
             : `<div class="w-trade">${TE.UI.cost({ logs: 25 }, s)}<span class="xarrow">${I('chevron_right')}</span>${TE.UI.cost({ stone: c.sel.barterOut(5) })}${Wg.act('Обменять', 'btn-primary btn-sm', 'barter', 'scales', ok)}${s.logs < 25 ? '<span class="w-why">нужно 25 брёвен</span>' : ''}</div>`
               + Wg.rows([[`${I('stone')} Камень на складе`, Math.floor(s.stone)]]), '', 'scales')}
-          ${Wg.sec('Условие эпохи', Wg.bar(s.barteredLogs, 250, 'Обменять брёвна на камень', { goodWhenFull: true }) + Wg.note('Приказчик не нужен. Камень нужен для Каменной мостовой (1 камень за клетку).'), '', 'flag')}
+          ${Wg.sec('Условие эпохи', Wg.bar(s.barteredLogs, 250, 'Обменять брёвна на камень', { goodWhenFull: true }) + Wg.note('На каждую клетку мостовой уходит один камень.'), '', 'flag')}
         </div>`;
       } },
     ],
@@ -389,11 +388,11 @@ window.TE = window.TE || {};
   W.define('tract', {
     forTypes: [], icon: 'flag', enter: 'К тракту',
     title: () => E1().megaProject.name,
-    badge: () => `Доход ×${E1().megaProject.multiplier}`,
-    sub: (c) => (c.s.era >= 2 ? 'Обоз доехал · Эпоха 2' : 'Выезд в Город по каменной мостовой'),
+    badge: () => 'Эпоха 1',
+    sub: (c) => (c.s.era1Completed ? 'Эпоха 1 завершена' : 'Выезд в Город по каменной мостовой'),
     tabs: [
       { id: 'reqs', label: 'Условия', icon: 'flag', render(c) {
-        const s = c.s, items = c.sel.megaItems(), won = s.era >= 2, ready = c.sel.canCompleteMega();
+        const s = c.s, items = c.sel.megaItems(), won = s.era1Completed, ready = c.sel.canCompleteMega();
         const go = [
           c.sel.hasBuilding('storage') ? Wg.act('Склад', 'btn-ghost btn-sm', 'open', 'storage', true, 'data-arg="storage" data-type="storage" data-tab="upgrade"') : Wg.act('Построить склад', 'btn-ghost btn-sm', 'build', 'hammer', true, 'data-arg="storage"'),
           c.sel.hasBuilding('nursery') ? Wg.act('Питомник', 'btn-ghost btn-sm', 'open', 'sapling', true, 'data-arg="nursery" data-type="nursery"') : Wg.act('Построить питомник', 'btn-ghost btn-sm', 'build', 'hammer', c.sel.hasTech('forestry'), 'data-arg="nursery"'),
@@ -404,8 +403,8 @@ window.TE = window.TE || {};
         const nDone = items.filter(i => i.cur >= i.max).length;
         return `<div class="w-grid cols-3">
           ${Wg.sec(`Выполнено ${nDone} из ${items.length}`, list, 'w-span2', 'scroll')}
-          ${Wg.sec('Поездка', `<p class="w-text">Эпоха 1 заканчивается выездом обоза в Город по каменной мостовой. Эта поездка и есть переход в <b>Эпоху 2 «Паровой век»</b>, доход <b>×${E1().megaProject.multiplier}</b>.</p>
-            <div class="w-actions">${won ? TE.UI.btn('Обоз в Городе', 'btn-done', 'disabled', 'crown') : Wg.act(ready ? 'Выехать в Город' : 'Сначала: ' + ((items.find(i => i.cur < i.max) || {}).short || 'условия')   /* B-28: первое невыполненное */, 'btn-gold', 'mega', 'wagon', ready)}</div>`, ready && !won ? 'is-target-sec' : '', 'crown')}
+          ${Wg.sec('Поездка', `<p class="w-text">${won ? 'Обоз прибыл. Поселение продолжает работать. Следующая эпоха' : 'Выполни последнее поручение и отправь обоз в Город. Поездка завершит Эпоху 1.'}</p>
+            <div class="w-actions">${won ? TE.UI.btn('Скоро', 'btn-done', 'disabled', 'crown') : Wg.act(ready ? 'Выехать в Город' : 'Сначала: ' + ((items.find(i => i.cur < i.max) || {}).short || 'условия')   /* B-28: первое невыполненное */, 'btn-gold', 'mega', 'wagon', ready)}</div>`, ready && !won ? 'is-target-sec' : '', 'crown')}
         </div>`;
       } },
     ],

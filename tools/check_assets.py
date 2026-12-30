@@ -11,7 +11,7 @@ import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS = 'b8c865247e822e7a1170613d40dd33b70704b2a3'
+PREVIOUS = '0ac9bd948fc9e8c86fc417923a2142bbca204ce7'
 UNPACK = 'c6c4ceb9cf9b3eefe0ba71e09659670bdc41e1e0'
 ISO = '6b44dedcadb774f814065ce2d3c3bc55a1549822'
 BASE = '90b2be738a7d3ae6601c97c898410867ca5e2990'
@@ -143,51 +143,25 @@ def main():
     require(masters == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'art/masters').rglob('*.png')},
             'master coverage')
     added = environment(registry, allowed)
+    release = json.loads((ROOT / 'art/era1-runtime.json').read_text(), object_pairs_hook=unique)
+    changed = {'torvald', 'road_corners'} | {f'road_{kind}_{i:02d}' for kind in ('dirt', 'stone') for i in range(16)}
+    require(changed == set(release) and not changed.intersection(allowed), 'release key coverage')
+    allowed.update(release)
+    added += 1
     if args.baseline:
-        # Limit the new render pass to the surveyed buildings, their contact
-        # shadows, one thumbnail alias and the original shed's shadow.
-        rebuilt = set("""
-            house_forester_v2 house_forester_lvl2 house_workers_v2 tenement
-            carpenter_lvl1 carpenter_lvl2 storage_lvl2 storage_lvl3 storage_lvl4
-            water_mill loading_lvl3 stone_market steam_nursery boiler steam_mill pulp_mill
-        """.split())
-        retired = rebuilt | {k + '_shadow' for k in rebuilt} | {'storage_lvl1_shadow', 'carpenter'}
         previous = original('assets/inventory.tsv', PREVIOUS).decode().splitlines()
         current = (ROOT / 'assets/inventory.tsv').read_text().splitlines()
-        require(len(current) == len(previous), 'registry length')
+        require(len(current) == len(previous) + 1 and current[-1].split('\t')[0] == 'road_corners', 'registry length')
         for i, line in enumerate(previous):
             fields = line.split('\t')
-            if fields[0] in retired and fields[-1] != 'superseded':
+            if fields[0] in changed and fields[-1] != 'superseded':
                 now = current[i].split('\t')
-                require(fields[:3] == now[:3] and fields[7:9] == now[7:9]
-                        and fields[-1] == now[-1], 'inventory identity ' + fields[0])
+                require(fields[:3] == now[:3] and fields[-1] == now[-1], 'identity ' + fields[0])
             else:
                 require(line == current[i], 'inventory row ' + fields[0])
-        reference = json.loads(original('art/manifest.json', PREVIOUS))['artwork']
-        require(set(reference) == set(art), 'artwork keys')
-        for key, item in reference.items():
-            editable = {'master', 'runtime', 'sourceRectInRuntime', 'groundContacts', 'entry',
-                        'visibleWorld', 'registration', 'shadow'} if key in retired else set()
-            if key == 'storage_lvl1':
-                editable = {'shadow'}
-            if key in rebuilt:
-                require(art[key]['master']['size'] == [2048, 2048], 'native render ' + key)
-            require(item.keys() == art[key].keys() and
-                    all(item[k] == art[key][k] for k in item.keys() - editable), 'artwork ' + key)
-        for name in ('js/main.js', 'js/config.js', 'js/assets.js'):
-            expected_file = original(name, PREVIOUS)
-            actual_file = (ROOT / name).read_bytes()
-            if name == 'js/main.js':
-                # Only the click helper and the ground selection pass can differ.
-                def omit_pick(data):
-                    return (data[:data.index(b'  function pickWorkerAt(')] +
-                            data[data.index(b'  function onWorkerClick('):])
-                selection = expected_file.index('  // Подсветка выбранного здания'.encode())
-                expected_file = expected_file[:selection] + expected_file[expected_file.index(b'  // ======', selection):]
-                expected_file = expected_file.replace(b'    drawSelection();\n', b'').replace(
-                    b'    r.draw(simLast, wallNow);', b'    r.selectedBuilding = selected;\n    r.draw(simLast, wallNow);')
-                expected_file, actual_file = omit_pick(expected_file), omit_pick(actual_file)
-            require(expected_file == actual_file, name)
+        for name in ('art/manifest.json', 'art/cohesion/registry.csv', 'art/environment/manifest.json',
+                     'assets/ui/thumbs.json', 'js/assets.js', 'js/environment.js', 'js/fog-worker.js'):
+            require(original(name, PREVIOUS) == (ROOT / name).read_bytes(), name)
         source = original('assets_data.js').decode()
         records = re.findall(r'"(\w+)"\s*:\s*"(data:image/[^"]+)"', source)
         unpack = list(csv.DictReader(original('assets/inventory.tsv', UNPACK).decode().splitlines(), delimiter='\t'))
@@ -203,9 +177,9 @@ def main():
             require(row['key'] in allowed, 'unexpected new asset ' + row['key'])
         require(source.split('window.GRASS_ANCHORS=')[1].split(';')[0] ==
                 registry.split('window.GRASS_ANCHORS=')[1].split(';')[0], 'anchors')
-        for name in ('js/icons_data.js', 'css/fonts.css', 'js/cloud.js', 'js/mapgen.js', 'js/logistics.js', 'js/fog.js',
-                     'js/rng.js', 'js/ui.js', 'js/windows/defs.js'):
-            require(original(name) == (ROOT / name).read_bytes(), name)
+        for name in ('js/icons_data.js', 'css/fonts.css', 'js/mapgen.js', 'js/fog.js',
+                     'js/rng.js', 'js/ui.js'):
+            require(original(name, PREVIOUS) == (ROOT / name).read_bytes(), name)
 
     expected = {}
     seen = Counter()

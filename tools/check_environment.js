@@ -304,12 +304,10 @@ async function check() {
       if (!file.startsWith(root+path.sep)) return route.abort();
       return route.fulfill({path:file});
     });
+    await page.addInitScript(require('./fixture_cloud'));
     await page.addInitScript(()=>{
       const request=window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame=fn=>fn.name==='loop'?0:request(fn);
-      window.fetch=async endpoint=>Response.json(endpoint.includes('/auth/')
-        ?{access_token:'mock',refresh_token:'mock',user:{id:'fixture',email:'fixture@example.invalid',app_metadata:{username:'Fixture'}}}
-        :[]);
     });
     await page.goto(url);
     await page.fill('#authLogin','Fixture'); await page.fill('#authPass','fake');

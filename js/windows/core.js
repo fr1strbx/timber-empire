@@ -43,6 +43,7 @@ TE.morph = function (el, html) {
     isOpen() { return !!W.cur; },
 
     open(id, b = null, tab = null) {
+      if (id === 'station' || (b && TE.BUILDINGS[b.type]?.era > 1)) return;
       const def = W.defs[id]; if (!def) return;
       const g = TE.game; if (!g) return;
       if (g.state.buildMode) g.actions.setBuildMode(null);

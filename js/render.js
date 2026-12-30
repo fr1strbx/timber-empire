@@ -67,7 +67,20 @@ TE.Renderer = class {
     const imgs = {}; for (let i = 0; i < 16; i++) { const k = 'grass2_' + String(i).padStart(2, '0'), im = this.imgs[k];
       let sc = Math.min(1, key / (im.naturalWidth - 2 * P)); if (sc >= 1) { imgs[k] = im; continue; }
       let src = im, w = im.naturalWidth, h = im.naturalHeight;
-      while (w * sc < w / 2) { const c = document.createElement('canvas'); c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); src = c; sc *= w / c.width; w = c.width; h = c.height; }
+      // Reuse the exact half-size intermediates between zoom steps. Keys
+      // belong to this renderer's fixed grass set, never to map cells or frames.
+      while (sc < .5) {
+        const levels = this.grassHalves || (this.grassHalves = new WeakMap());
+        let c = levels.get(src);
+        if (!c) {
+          c = document.createElement('canvas');
+          c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2);
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+          g.drawImage(src, 0, 0, c.width, c.height);
+          levels.set(src, c);
+        }
+        src = c; sc *= w / c.width; w = c.width; h = c.height;
+      }
       const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); imgs[k] = c; }
     return (this.g2cache = { key, imgs }); }
   drawGrassV2(ctx=this.ctx) { const { map, TW, TH, canvas } = this, z = this.cam.zoom, im0 = this.imgs.grass2_00, k = TW / (im0.naturalWidth - 8);   // ромб = TW, поля 4 px
@@ -378,9 +391,10 @@ TE.Renderer = class {
       }
       const m = (isRoadAt(t.x, t.y - 1) ? 1 : 0) | (isRoadAt(t.x + 1, t.y) ? 2 : 0) | (isRoadAt(t.x, t.y + 1) ? 4 : 0) | (isRoadAt(t.x - 1, t.y) ? 8 : 0);
       const img = this.imgs[(isStone ? 'road_stone_' : 'road_dirt_') + String(m).padStart(2, '0')];
-      // спрайт = ромб клетки + прозрачные поля 4 px (PAD) со всех сторон; альфа-ромб шире номинала на 2 px — без швов
+      // 4 px registration margin. Connected arms overlap only at the shared mouth.
       if (img && img.complete && img.naturalWidth) { const P = 4, k = this.TW / (img.naturalWidth - 2 * P);
         this.ctx.drawImage(img, sx - this.TW / 2 - P * k, sy - P * k, img.naturalWidth * k, img.naturalHeight * k);
+        if (!isRail && (m & 9) === 9) this.drawRoadCorner(t, sx, sy, k);
         if (isRail) this.drawRailTrack(t, sx, sy);
         return; }
     }
@@ -600,6 +614,24 @@ TE.Renderer = class {
       if (this.imgs[k] && this.imgs[k].width) return k;
     }
     return b.def.sprite;
+  }
+
+  // The +x,+y cell renders last. Its top vertex closes a paved 2x2 block
+  // once. Require four visible road surfaces before sampling the diagonal.
+  drawRoadCorner(t, sx, sy, k) {
+    const atlas = this.imgs.road_corners;
+    if (!atlas?.naturalWidth) return;
+    let mask = 0;
+    for (let i = 0; i < 4; i++) {
+      const x = t.x - 1 + (i & 1), y = t.y - 1 + (i >> 1);
+      if (this.fog.get(x, y) !== 2) return;
+      const obj = this.map.at(x, y)?.obj;
+      if (obj === TE.OBJ.ROAD_STONE) mask |= 1 << i;
+      else if (obj !== TE.OBJ.ROAD_DIRT) return;
+    }
+    const w = atlas.naturalWidth / 4, h = atlas.naturalHeight / 4;
+    this.ctx.drawImage(atlas, (mask & 3) * w, (mask >> 2) * h, w, h,
+      sx - k * w / 2, sy - k * h / 2, k * w, k * h);
   }
 
   // Join only a real step to contiguous visible dirt or stone. Sampling
@@ -1091,16 +1123,25 @@ TE.Renderer = class {
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.beginPath(); ctx.ellipse(sx, sy + 1, 13, 5.5, 0, 0, 7); ctx.fill();
     ctx.translate(sx, sy);
-    const plantDip = w.state === 'plant' ? Math.abs(Math.sin(now / 160 + (w.id || 0))) * 2 : 0;
+    // Small, non-synchronous rest gesture. Rotate about the planted foot.
+    // A sapling is lowered once in the planting interval, never while walking.
+    const phase = (now + (w.id || 0) * 1741) % 6900;
+    const idle = w.state === 'idle' && phase < 1580 ? Math.sin(Math.PI * phase / 1580) ** 2 : 0;
+    const remaining = Math.max(0, Math.min(1, (w.chopUntil - now) / 720));
+    const plant = isForester && w.state === 'plant' && Number.isFinite(remaining)
+      ? Math.sin(Math.PI * remaining) ** 2 : 0;
     if (mirror !== flipFrame) ctx.scale(-1, 1);
-    ctx.drawImage(img, -AX * K, -AY * K + plantDip, img.width * K, img.height * K);
+    if (idle || plant) ctx.rotate((side === 'front' ? -1 : 1) * (0.018 * idle + 0.049 * plant));
+    ctx.drawImage(img, -AX * K, -AY * K, img.width * K, img.height * K);
+    if (isForester && I.sapling?.width) {
+      const sp = I.sapling, sw = 17, sh = sp.height * sw / sp.width;
+      // The held sprout follows the forester. Keep the original lighting.
+      ctx.translate(side === 'front' ? -14 : 6, -52 + 12 * plant);
+      if (mirror) ctx.scale(-1, 1);
+      ctx.drawImage(sp, -sw / 2, 0, sw, sh);
+    }
     ctx.restore();
     const ms = mirror ? -1 : 1;
-    // саженец в руках лесничего (Питомник)
-    if (isForester && I.sapling && I.sapling.width) {
-      const sp = I.sapling, sw = 17, sh = sp.height * sw / sp.width;
-      ctx.drawImage(sp, sx + ms * (side === 'front' ? -14 : 6) - sw / 2, sy - 52 + plantDip, sw, sh);
-    }
     // щепки из точки удара (лезвие топора в кадре chop_2)
     if (chipAge >= 0 && chipAge < 1) {
       const hx = sx + ms * ((side === 'front' ? 18 : 14) - AX) * K, hy = sy + ((side === 'front' ? 97 : 89) - AY) * K;

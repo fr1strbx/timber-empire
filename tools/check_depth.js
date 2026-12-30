@@ -80,9 +80,8 @@ async function connect(page,dir) {
     const file=path.resolve(dir,new URL(u).pathname.slice('/timber-empire/'.length)||'index.html');
     return file.startsWith(dir+path.sep) ? route.fulfill({path:file}) : route.abort();
   });
+  await page.addInitScript(require('./fixture_cloud'));
   await page.addInitScript(()=>{
-    window.fetch=async u=>Response.json(u.includes('/auth/') ?
-      {access_token:'mock',refresh_token:'mock',user:{id:'fixture',email:'qa@example.invalid',app_metadata:{username:'Fixture'}}} : []);
     const raf=window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame=fn=>{
       if (fn.name!=='loop') return raf(fn);
@@ -103,7 +102,7 @@ async function connect(page,dir) {
       g.r.centerOn(x,y); g.zoom.target=g.r.cam.zoom=z; tick(0);
     };
     g.setPanelCollapsed(true);
-    g.quests.i=TE.QUESTS.length;
+    g.quests.i=TE.QUESTS.length-1;
     Object.assign(g.state,{coins:1000,logs:100,storageCap:100});
     g.state.techs.carpentry=true;
     g.fog.owned.fill(1); g.fog.recompute(); g.r.fogVer=-1;
@@ -131,7 +130,13 @@ async function place(page) {
     ['rail_station',19,12,1],['steam_mill',22,12,1.6],['workers_hut',28,12,1.6]]) {
     await page.evaluate(([id,x,y,z])=>{
       const [w,h]=TE.BUILDINGS[id].size;
-      g.setBuildMode(id); view(x+w/2,y+h/2,z);
+      g.setBuildMode(id);
+      if (TE.BUILDINGS[id].era > 1) {
+        if (TE.Cloud.active && g.state.buildMode === id) throw Error('industrial build mode unlocked');
+        // Isolate the retained renderer geometry after verifying the release gate.
+        g.state.buildMode = id;
+      }
+      view(x+w/2,y+h/2,z);
     },[id,x,y,z]);
     await page.mouse.move(577,352); await page.mouse.move(576,352);
     const ghost=await page.evaluate(()=>{
@@ -294,6 +299,45 @@ function street() {
   throw Error('street test missed overlapping artwork');
 }
 
+// V5 starts production at the game clock (1500 in this fixture), instead
+// of starting at navigation time. Walking now starts AND ends at the door
+// facing the road. Compare the full sampled traces across DPR, and the shared
+// road cells, direction changes, save and inventory across versions.
+function commonTrip(trip) {
+  const {samples,save}=trip, current=Object.hasOwn(save,'productionMs');
+  assert.equal(save.perf,current ? 1500 + 2 * 2400 : 3 * 2400);
+  if (current) assert.equal(save.productionMs,0);
+  const cells=[], turns=[], times=[];
+  for (const [i,[x,y,row,phase,inside,home]] of samples.entries()) {
+    const cell=Math.floor(x)+','+Math.floor(y);
+    if (cell!==cells.at(-1)) cells.push(cell);
+    if (row!==turns.at(-1)) turns.push(row);
+    if (phase!==times.at(-1)?.[0]) times.push([phase,0]);
+    times.at(-1)[1]++;
+    assert.equal(inside,phase==='atJob' ? 3 : 0);
+    assert.equal(home,i===samples.length-1);
+    if (i && !home) {
+      const [px,py]=samples[i-1];
+      assert(Math.hypot(x-px,y-py)<=.155251,'worker skipped a road segment');
+    }
+  }
+  assert.deepEqual(times,[['toJob',current?40:39],['atJob',current?7:17],['toHome',current?40:36],[null,1]]);
+  const lane=trip.path.map(p=>p.x+','+p.y);
+  assert.deepEqual(cells,[...lane,'34,15',...lane.reverse(),'29,13']);
+  assert.deepEqual(turns,[0,1,0,3,2]);
+  if (current) {
+    assert.equal(samples[0][1],13.5);
+    assert(samples[0][0]<30.02 && samples.at(-2)[0]<30.04,'missing hut approach');
+    assert.equal(save.workers[0].block,null);
+    assert.equal(save.workers[0].nextPlan,0);
+  }
+  // snapshot === resumed has already been asserted, including every timer.
+  const copy=structuredClone(save);
+  delete copy.productionMs; delete copy.perf;
+  for (const k of ['_px','_py','_walkPh','block','nextPlan']) delete copy.workers[0][k];
+  return {path:trip.path,entry:trip.entry,forward:trip.forward,home:trip.home,cells,turns,save:copy};
+}
+
 async function run(browser,dir,dpr,baseline=false) {
   const page=await browser.newPage({serviceWorkers:'block',deviceScaleFactor:dpr,viewport:{width:1280,height:760}});
   try {
@@ -331,6 +375,7 @@ async function run(browser,dir,dpr,baseline=false) {
     await page.mouse.click(...point);
     assert.equal(await page.evaluate(()=>g.sel.selected()?.type),'steam_mill');
     assert.deepEqual(errors,[]);
+    const common=commonTrip(trip);
     const signature=digest(trip);
     console.log(JSON.stringify({baseline,dpr,status,selection,foreground,picks,order:order[0],frames:trip.samples.length,signature}));
     if (!baseline) {
@@ -343,7 +388,7 @@ async function run(browser,dir,dpr,baseline=false) {
         assert.equal(p.worker,!p.rear); assert.equal(p.building,p.rear?'workers_hut':null);
       }
     }
-    return signature;
+    return {common,signature};
   } finally { await page.close(); }
 }
 
@@ -356,7 +401,7 @@ async function run(browser,dir,dpr,baseline=false) {
   try {
     const before=baseline && await run(browser,baseline,1,true);
     const after=await run(browser,root,1);
-    if (before) assert.equal(after,before,'worker path, production or save drift');
-    assert.equal(await run(browser,root,2),after,'DPR changes gameplay');
+    if (before) assert.deepEqual(after.common,before.common,'worker path, output or save drift');
+    assert.equal((await run(browser,root,2)).signature,after.signature,'DPR changes gameplay');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

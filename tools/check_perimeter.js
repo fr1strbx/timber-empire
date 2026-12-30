@@ -197,12 +197,10 @@ async function perimeter(seed) {
         const file=path.resolve(root,new URL(target).pathname.slice('/timber-empire/'.length)||'index.html');
         return file.startsWith(root+path.sep) ? route.fulfill({path:file}) : route.abort();
       });
+      await page.addInitScript(require('./fixture_cloud'));
       await page.addInitScript(()=>{
         const frame=window.requestAnimationFrame.bind(window);
         window.requestAnimationFrame=fn=>fn.name==='loop'?0:frame(fn);
-        window.fetch=async target=>Response.json(target.includes('/auth/')
-          ?{access_token:'mock',refresh_token:'mock',user:{id:'fixture',email:'fixture@example.invalid',app_metadata:{username:'Fixture'}}}
-          :[]);
       });
       await page.goto(url);
       await page.fill('#authLogin','Fixture');await page.fill('#authPass','fake');
