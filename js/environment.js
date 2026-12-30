@@ -14,8 +14,7 @@ TE.Environment = class {
     }
     this.channel.closePath();
     this.strips = new Map();
-    this.clouds = this.cloudField(11, false);
-    this.veil = this.cloudField(91, true);
+    this.clouds = Array.from({ length: 11 }, (_, i) => this.makePuff(i + 1));
   }
 
   surface(w, h) {
@@ -262,7 +261,8 @@ TE.Environment = class {
       if (!included(x-1, y)) add(l, t);
     }
     const point = k => r.toScreen(k % stride, Math.floor(k / stride));
-    // At an exposed downstream edge include just the physical island wall.
+    // Only the "seen" outline includes the island wall. Veil its vertical
+    // face while protecting the entire horizontal playing surface above it.
     const wall = (a, b) => (a % stride === W && b % stride === W) ||
       (a >= H * stride && b >= H * stride);
     while (edges.size) {
@@ -272,7 +272,7 @@ TE.Environment = class {
       do {
         const outgoing = edges.get(key), next = outgoing.pop();
         if (!outgoing.length) edges.delete(key);
-        const isWall = wall(key, next);
+        const isWall = minimum === 1 && wall(key, next);
         if (isWall !== skirt) {
           const at = point(key);
           path.lineTo(at.x, at.y + (isWall ? r.DEPTH : 0));
@@ -308,56 +308,253 @@ TE.Environment = class {
     return { land: repeat(grass,'#82a72a',1.13), water:repeat(water,'#285565',.52) };
   }
 
+  // Variations on the original makePuff. Each sprite is a cluster of shaded
+  // lobes. Light arrives from the upper left, with cooler undersides and
+  // smaller, brighter lobes in front. Blur the cluster once, including its rim.
+  makePuff(seed) {
+    const random = TE.makeRng(seed), src = this.surface(256, 208);
+    const g = src.getContext('2d'), blobs = [];
+    for (let i = 0; i < 10; i++) {
+      const a = random()*Math.PI*2, d = random()*53;
+      const x = 128 + Math.cos(a)*d*1.21, y = 112 + Math.sin(a)*d*.62 - (i>5 ? 24 : 0);
+      blobs.push([x, y, 34+random()*26]);
+    }
+    blobs.sort((a, b) => a[1] - b[1]);
+    for (const [x, y, radius] of blobs) {
+      const light = g.createRadialGradient(x - radius*.29, y - radius*.46, 0, x, y, radius);
+      light.addColorStop(0, '#fbfdff');
+      light.addColorStop(.45, '#e9f0f9');
+      light.addColorStop(.8, '#b8c9ddf0');
+      light.addColorStop(1, '#abbad000');
+      g.fillStyle = light;
+      g.beginPath(); g.arc(x, y, radius, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#ffffff82'; g.lineWidth = radius * .17;
+      g.beginPath(); g.arc(x, y + radius*.04, radius*.57, 3.35, 5.19); g.stroke();
+    }
+    const cloud = this.surface(src.width, src.height), c = cloud.getContext('2d');
+    c.filter = 'blur(3.6px)'; c.drawImage(src, 0, 0);
+    return cloud;
+  }
+
+  // An optical distance field in world space, used only for clouds. The two
+  // exact Path2D unions are still the sole authorities for pixel visibility.
+  fogField(open, seen) {
+    const r = this.r, step = 6, perimeter = [];
+    const sides = [[0,1],[1,0],[0,-1],[-1,0]];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const {x,y} of r.map.tiles) {
+      if (!r.fog.get(x,y)) continue;
+      const p = r.toScreen(x+.5, y+.5);
+      if (sides.some(([dx,dy]) =>
+        !r.map.at(x+dx,y+dy) || !r.fog.get(x+dx,y+dy))) perimeter.push(p);
+      x0 = Math.min(x0,p.x); x1 = Math.max(x1,p.x);
+      y0 = Math.min(y0,p.y); y1 = Math.max(y1,p.y);
+    }
+    if (!Number.isFinite(x0)) x0 = y0 = x1 = y1 = 0;
+    const left = Math.floor((x0-340)/step)*step, top = Math.floor((y0-340)/step)*step;
+    const w = Math.ceil((x1+340-left)/step), h = Math.ceil((y1+340-top)/step);
+    const raster = this.surface(w, h), g = raster.getContext('2d', {willReadFrequently:true});
+    g.setTransform(1/step,0,0,1/step,-left/step,-top/step);
+    g.fillStyle = '#f00'; g.fill(seen,'evenodd');
+    g.fillStyle = '#fff'; g.fill(open,'evenodd');
+    // This tiny canvas contains only two flat path fills, never game pixels.
+    const labels = g.getImageData(0,0,w,h).data;
+    const nearest = new Uint32Array(w*h);
+    const distance = component => {
+      const d = new Float32Array(w*h), diagonal = step*Math.SQRT2;
+      for (let i=0; i<d.length; i++) {
+        d[i] = labels[4*i+component] > 127 ? 0 : 1e4;
+        if (component===3) nearest[i] = i;
+      }
+      // Two chamfer passes. Only propagate a material from a seen seed.
+      for (const sign of [1,-1]) {
+        for (let y=sign>0 ? 1 : h-2; y>0 && y<h-1; y+=sign) {
+          for (let x=sign>0 ? 1 : w-2; x>0 && x<w-1; x+=sign) {
+            const i = y*w+x, j = i-sign*w;
+            if (!d[i]) continue;
+            let key = i, best = d[i];
+            if (d[i-sign]+step < best) { key=i-sign; best=d[key]+step; }
+            if (d[j]+step < best) { key=j; best=d[key]+step; }
+            if (d[j+1]+diagonal < best) { key=j+1; best=d[key]+diagonal; }
+            if (d[j-1]+diagonal < best) { key=j-1; best=d[key]+diagonal; }
+            d[i] = best;
+            if (component===3) nearest[i] = nearest[key];
+          }
+        }
+      }
+      return d;
+    };
+    // White marks fully open land (green channel). Both red and white
+    // contribute to the seen mask (alpha channel).
+    const land = distance(1), outer = distance(3);
+    const cutaway = this.surface(w,h), fade = cutaway.getContext('2d'), image = fade.createImageData(w,h);
+    const pigment = g.createImageData(w,h), grass = g.createImageData(w,h);
+    // Low-pass the silhouette, not the displayed scene. A convex corner
+    // falls away sooner, while a recessed inlet fills with a longer curl.
+    const envelope = this.surface(w,h), soft = envelope.getContext('2d');
+    soft.filter='blur(7px)'; soft.drawImage(raster,0,0);
+    const volume = soft.getImageData(0,0,w,h).data;
+    const smooth = x => x <= 0 ? 0 : x >= 1 ? 1 : x*x*(3-2*x);
+    const near = (x,y) => {
+      const a = Math.floor((x-left)/step), b = Math.floor((y-top)/step);
+      if (a<0 || b<0 || a>=w || b>=h) return 500;
+      return .6*land[b*w+a] + .4*outer[b*w+a];
+    };
+    // Centre limit only. The outer silhouette consists of the lobes of
+    // individual clouds. The rectangular cache ends beyond their reach.
+    const inReach = (x,y) => {
+      const reach = 549 + TE.noise2(x/287,y/246,235)*292;
+      return perimeter.some(p=>(p.x-x)**2 + ((p.y-y)*1.52)**2 < reach**2);
+    };
+    for (let j=0; j<h; j++) for (let i=0; i<w; i++) {
+      const k = j*w+i, a = land[k], b = outer[k];
+      if (b > 200) continue;
+      if (!a && !land[k-4] && !land[k+4] && !land[k-4*w] && !land[k+4*w]) {
+        image.data[4*k+3] = 255;
+        continue;
+      }
+      const x=left+(i+.5)*step, y=top+(j+.5)*step;
+      const lobe = .58*TE.noise2(x/97,y/103,19) + .29*TE.noise2(x/52,y/43,38)
+        + .13*TE.noise2(x/22,y/26,102);
+      const arc = 1-volume[4*k+3]/255;
+      const opacity = Math.max(smooth((b-38)/94),
+        smooth((arc-lobe*1.04-.05)/.48)*smooth(b/(10+lobe*35)));
+      const depth = 24 + 111*lobe;
+      const wall = x/r.TW+y/r.TH > r.map.W || y/r.TH-x/r.TW > r.map.H;
+      const hint = .25 + .34*smooth((a-b)/47);
+      const falloff = wall ? smooth(a/(depth*.38)) :
+        hint*smooth((a-3)/depth) + (1-hint)*opacity;
+      image.data[4*k+3] = 255*(1-falloff);
+      if (b > 115) continue;
+      // Carry generic meadow / bank / water colour outwards. Never read the
+      // scene or sample a hidden tile. Disperse into blue haze over a short,
+      // spatially varying distance, leaving just a shadow at the island lip.
+      const seed = nearest[k], u = left+(seed%w+.5)*step, v = top+(Math.floor(seed/w)+.5)*step;
+      const gx = u/r.TW+v/r.TH, gy = v/r.TH-u/r.TW;
+      const lip = gx > r.map.W || gy > r.map.H;
+      const river = Math.abs(TE.riverY(gx)-gy)-TE.RIVER_HALF;
+      const kind = smooth((river-.1)/.32);
+      const rim = gx<.07 || gy<.07 || lip;
+      const alpha = rim ? .47*(1-smooth(b/26)) :
+        1-Math.max(smooth((b-3)/101),opacity*.82 + .18*smooth(b/depth));
+      pigment.data[4*k] = lip ? 104 : river<0 ? 39 : 91;
+      pigment.data[4*k+1] = lip ? 117 : river<0 ? 89 : 90;
+      pigment.data[4*k+2] = lip ? 131 : river<0 ? 100 : 47;
+      pigment.data[4*k+3] = 255*alpha;
+      grass.data[4*k+3] = lip ? 0 : 255*kind;
+    }
+    fade.putImageData(image,0,0);
+    g.putImageData(pigment,0,0);
+    soft.putImageData(grass,0,0);
+    const haze = this.surface(w,h), mist = haze.getContext('2d');
+    mist.filter = 'blur(9px)'; mist.drawImage(cutaway,0,0);
+    mist.filter = 'none'; mist.globalCompositeOperation = 'source-in';
+    mist.fillStyle = '#b1c3d6'; mist.fillRect(0,0,w,h);
+    return { left,top,w:w*step,h:h*step,near,cutaway,raster,envelope,inReach,haze };
+  }
+
+  fogSkirt(field) {
+    // Only synthetic, landmark-free material touches the hidden side.
+    const s = 1/3, w = field.w*s, h = field.h*s, c = this.surface(w,h), g = c.getContext('2d');
+    const brush = this.pigments(g);
+    g.drawImage(field.envelope,0,0,w,h);
+    g.globalCompositeOperation = 'source-in';
+    g.setTransform(s,0,0,s,-field.left*s,-field.top*s);
+    g.fillStyle = brush.land; g.fillRect(field.left,field.top,field.w,field.h);
+    g.globalCompositeOperation = 'destination-over';
+    g.globalAlpha = .35;
+    g.fillStyle = brush.water; g.fillRect(field.left,field.top,field.w,field.h);
+    g.globalAlpha = 1; g.drawImage(field.raster,field.left,field.top,field.w,field.h);
+    g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 1;
+    g.drawImage(field.raster,field.left,field.top,field.w,field.h);
+    // A cushion of cool mist behind the material keeps recesses light.
+    g.globalCompositeOperation = 'destination-over';
+    g.globalAlpha = .8; g.drawImage(field.haze,field.left,field.top,field.w,field.h);
+    return c;
+  }
+
+  // Independently seeded world positions prevent a reveal from reshuffling
+  // unaffected banks. Keep the centres of the largest bodies well offshore.
+  fogVolume(field, front) {
+    // Fixed world-pixel origins keep unchanged banks registered across a
+    // rebuild. Padding covers the full scatter radius plus each outer lobe.
+    const scale = front ? .3 : .22, pad = 855;
+    const left = Math.floor((field.left-pad)/50)*50, top = Math.floor((field.top-pad)/50)*50;
+    const c = this.surface(Math.ceil((field.w+pad*2)*scale),Math.ceil((field.h+pad*2)*scale));
+    const g = c.getContext('2d');
+    g.setTransform(scale,0,0,scale,-left*scale,-top*scale);
+    const clouds = this.clouds, wisps = this.r.imgs.cloud_banks;
+    const scatter = (pitch,seed) => {
+      const items = [];
+      for (let y=Math.floor((field.top-700)/pitch); y*pitch < field.top+field.h+600; y++) {
+        for (let x=Math.floor((field.left-800)/pitch); x*pitch < field.left+field.w+600; x++) {
+          const rand = TE.makeRng(TE.hash2(x,y,seed)*4294967296);
+          const px = (x+rand()*1.45)*pitch, py = (y+rand()*1.3)*pitch;
+          const offset = field.near(px,py);
+          if (offset>240 && !field.inReach(px,py)) continue;
+          const tide = TE.noise2(px/319,py/235,677);
+          let w,h,opacity;
+          if (front) {
+            if (offset < 25 || rand() < .48-tide*.4) continue;
+            w = Math.min(310 + rand()*266, offset*(3.7+rand()*3.1));
+            h = w*(.68+rand()*.25);
+            opacity = .18+rand()*.36;
+          } else {
+            if (offset < 46 || rand() < .65-tide*.72) continue;
+            w = Math.min(397+rand()*215,offset*5.6);
+            h = w*(.68+rand()*.23);
+            opacity = .17+rand()*.36;
+          }
+          items.push({px,py,w,h,opacity,im:clouds[Math.floor(rand()*clouds.length)]});
+        }
+      }
+      items.sort((a,b)=>a.py-b.py);
+      for (const {px,py,w,h,opacity,im} of items) {
+        g.globalAlpha = opacity;
+        g.drawImage(im,px-w/2,py-h/2,w,h);
+      }
+    };
+    scatter(front?73:103,front?53:489);
+    if (front && wisps?.width) {
+      const sw=wisps.width/2, sh=wisps.height/2;
+      for (let y=Math.floor(field.top/48); y*48<field.top+field.h; y++) {
+        for (let x=Math.floor(field.left/64); x*64<field.left+field.w; x++) {
+          const rand = TE.makeRng(TE.hash2(x,y,643)*4294967296);
+          const px=(x+rand()*1.6)*64, py=(y+rand()*1.3)*48;
+          const distance = field.near(px,py);
+          if (distance<16||distance>123) continue;
+          if (distance>32 && rand()<.57) {
+            const im=clouds[Math.floor(rand()*clouds.length)], w=194+rand()*198;
+            g.globalAlpha=.4+rand()*.47;
+            g.drawImage(im,px-w/2,py-w*.38,w,w*.76);
+          }
+          const width = 142+rand()*240, height = width*(.38+rand()*.16);
+          g.globalAlpha=.08+rand()*.23;
+          g.drawImage(wisps,rand()<.5 ? 0:sw,sh,sw,sh,px-width/2,py-height/2,width,height);
+        }
+      }
+    }
+    // Attenuate the bank on the way in, before the independent hard clip.
+    g.globalAlpha=1; g.globalCompositeOperation='destination-out';
+    g.drawImage(field.cutaway,field.left,field.top,field.w,field.h);
+    return {c,left,top,scale};
+  }
+
   contours() {
-    const r = this.r, open = this.outline(2), seen = this.outline(1);
+    // Construction can increment fog.version without changing a single
+    // visibility state. In that case all optical layers are still valid.
+    const r = this.r, cached = r.fogLayer;
+    if (cached?.state && r.fog.state.every((v,i)=>v===cached.state[i])) return cached;
+    const open = this.outline(2), seen = this.outline(1);
     const inverse = path => {
       const p = new Path2D();
       p.rect(-16384, -16384, 32768, 32768); p.addPath(path);
       return p;
     };
-    // Extend only visible edge colours into the opaque cloud field. The samples
-    // belong to the inside cell. Nothing behind the curtain is ever copied.
-    const s = r.S / 4, w = Math.ceil(r.cw / 4), h = Math.ceil(r.chh / 4);
-    const strip = this.surface(w, h), g = strip.getContext('2d');
-    g.setTransform(s, 0, 0, s, r.ox * s, r.oy * s);
-    g.lineCap = 'round';
-    const brush = this.pigments(g);
-    for (const { x, y, obj } of r.map.tiles) {
-      if (!r.fog.get(x, y)) continue;
-      for (const [i, j] of [[1,0], [0,1], [-1,0], [0,-1]]) {
-        const neighbor = r.map.at(x+i, y+j);
-        if (neighbor && r.fog.get(x+i, y+j)) continue;
-        const a = x + (1+i)/2, b = y + (1+j)/2;
-        const p = r.toScreen(a-j/2, b+i/2), q = r.toScreen(a+j/2, b-i/2);
-        const lip = !neighbor && i+j > 0;
-        const water = Math.abs(TE.riverY(a) - b) < TE.RIVER_HALF;
-        const hint = r.fog.get(x, y) === 1;
-        g.globalAlpha = hint ? .68 : 1;
-        g.strokeStyle = water ? brush.water : lip ? '#514339' :
-          TE.isRoadObj(obj) ? '#978564' : brush.land;
-        g.lineWidth = 39 + 18 * Math.sin(x * 4 + y * 3);
-        g.beginPath(); g.moveTo(p.x, p.y + (lip ? r.DEPTH : 0));
-        g.lineTo(q.x, q.y + (lip ? r.DEPTH : 0)); g.stroke();
-      }
-    }
-    const rim = this.surface(w, h), band = rim.getContext('2d');
-    band.filter = 'blur(3.3px)'; band.drawImage(strip, 0, 0);
-    band.filter = 'blur(1.6px)'; band.drawImage(strip, 0, 0);
-    // Break up the outer fringe with the same painted wisps as the sky.
-    band.filter = 'none'; band.globalCompositeOperation = 'source-atop';
-    this.veil.setTransform(new DOMMatrix([.13, 0, 0, .15, 0, 0]));
-    band.globalAlpha = .43; band.fillStyle = this.veil; band.fillRect(0, 0, w, h);
-    // Preserve a few pixels of material detail close to the open side only.
-    band.globalCompositeOperation = 'source-over'; band.globalAlpha = .54;
-    band.drawImage(strip, 0, 0);
-    // A separate soft mask mutes the outer part of the hints. Its optical density
-    // grows with distance outside the open contour, then approaches the cloud bank.
-    const hints = this.surface(w, h), q = hints.getContext('2d');
-    q.setTransform(s, 0, 0, s, r.ox * s, r.oy * s);
-    q.filter = 'blur(3px)'; q.fillStyle = '#dbe7ed'; q.fill(seen, 'evenodd');
-    q.lineJoin = 'round'; q.strokeStyle = q.fillStyle; q.lineWidth = 72; q.stroke(seen);
-    q.globalCompositeOperation = 'destination-out'; q.filter = 'blur(4px)';
-    q.fill(open, 'evenodd'); q.lineWidth = 55; q.stroke(open);
+    const field = this.fogField(open,seen);
+    const rim = this.fogSkirt(field);
+    const back = this.fogVolume(field,false), front = this.fogVolume(field,true);
+    const origin = { left:field.left, top:field.top, w:field.w, h:field.h };
     // Suppress work for fully hidden reaches without affecting reveal rules.
     const channel = Array.from({ length: r.map.W }, (_, x) => {
       const mid = Math.floor(TE.riverY(x + .5));
@@ -365,55 +562,56 @@ TE.Environment = class {
         if (r.map.at(a, b) && r.fog.get(a, b)) return true;
       return false;
     });
-    return { open, outside: inverse(open), hidden: inverse(seen), rim, hints, channel };
+    return { open, outside: inverse(open), hidden: inverse(seen), rim, origin, back, front, channel,
+      state: r.fog.state.slice() };
   }
 
-  // Two small seamless fields repeated in world pixels. Wrapping every painted
-  // sprite across both seams lets the whole volume drift without visible resets.
-  cloudField(seed, wisps) {
-    const im = this.r.imgs.cloud_banks;
-    const c = this.surface(wisps ? 895 : 1080, wisps ? 541 : 650);
-    const g = c.getContext('2d'), rand = TE.makeRng(seed);
-    if (!wisps) { g.fillStyle = '#8495aa'; g.fillRect(0, 0, c.width, c.height); }
-    if (im?.width) {
-      const sw = im.width / 2, sh = im.height / 2;
-      for (let i = 0; i < (wisps ? 24 : 86); i++) {
-        const id = Math.floor(rand() * 2) + (wisps ? 2 : 0);
-        const w = (wisps ? 270 : 180) + rand() * 277, h = w * (.43 + rand() * .28);
-        const x = rand() * c.width - w / 2, y = rand() * c.height - h / 2;
-        g.globalAlpha = .43 + rand() * .53;
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-          const px = x + a * c.width, py = y + b * c.height;
-          if (px < c.width && py < c.height && px + w > 0 && py + h > 0)
-            g.drawImage(im, id % 2 * sw, (id >> 1) * sh, sw, sh, px, py, w, h);
-        }
-      }
+  // Lift the old clouds only around changed terrain. A conventional
+  // source-over crossfade of two translucent skies darkens the entire map
+  // mid-reveal. Capture just this small departing bank once, without ground.
+  departingBank(previous, current) {
+    const { map, TW, TH } = this.r, points = [];
+    for (let i=0; i<current.state.length; i++) {
+      if (current.state[i] > previous.state[i])
+        points.push(this.r.toScreen(i%map.W+.5, Math.floor(i/map.W)+.5));
     }
-    return g.createPattern(c, 'repeat');
+    if (!points.length) return null;
+    const x = points.map(p=>p.x), y = points.map(p=>p.y), scale = .25;
+    const left = Math.min(...x)-TW*1.5, top = Math.min(...y)-TH*2;
+    const c = this.surface((Math.max(...x)-left+TW*1.5)*scale, (Math.max(...y)-top+TH*2)*scale);
+    const g = c.getContext('2d');
+    g.setTransform(scale,0,0,scale,-left*scale,-top*scale);
+    for (const layer of [previous.back,previous.front])
+      g.drawImage(layer.c,layer.left,layer.top,layer.c.width/layer.scale,layer.c.height/layer.scale);
+    g.globalCompositeOperation='destination-in';
+    g.filter='blur(9px)';
+    g.beginPath();
+    for (const p of points) g.rect(p.x-TW*.73,p.y-TH,TW*1.46,TH*2);
+    g.fill();
+    return { c, left, top, scale };
   }
 
   drawFog(ctx, now, current, previous, progress) {
-    const r = this.r, t = now / 1000, ease = progress ** 2 * (3 - 2 * progress);
-    const layer = (pattern, x, y, alpha) => {
-      pattern.setTransform(new DOMMatrix([2, 0, 0, 2, x, y]));
-      ctx.fillStyle = pattern; ctx.globalAlpha = alpha;
-      ctx.fillRect(-16384, -16384, 32768, 32768);
-    };
-    const edge = (image, opacity) => {
-      ctx.globalAlpha = opacity;
-      ctx.drawImage(image, -r.ox, -r.oy, image.width * 4 / r.S, image.height * 4 / r.S);
-    };
-    // The CURRENT world clip encloses the entire composite, including both
-    // reveal records. Pattern offsets never translate either protection mask.
-    ctx.save(); ctx.clip(current.outside, 'evenodd');
-    ctx.save(); ctx.clip(current.hidden, 'evenodd');
-    layer(this.clouds, t * 3, Math.cos(t * .075) * 15, 1);
-    if (previous) edge(previous.rim, (1 - ease) * .99);
-    edge(current.rim, ease * .99);
+    const t = now/1000, ease = progress**2*(3-2*progress);
+    const {left,top,w,h} = current.origin;
+    // One stationary safety clip encloses all moving layers, including old
+    // clouds. Nothing ever punches a transparent hole in the game canvas.
+    ctx.save(); ctx.clip(current.outside,'evenodd');
+    ctx.save(); ctx.clip(current.hidden,'evenodd');
+    ctx.fillStyle = '#303c4a'; ctx.fillRect(-16384,-16384,32768,32768);
+    ctx.drawImage(current.rim,left,top,w,h);
     ctx.restore();
-    if (previous) edge(previous.hints, (1 - ease) * .65);
-    edge(current.hints, ease * .73);
-    layer(this.veil, t * 7.4, Math.sin(t * .094) * 11, .32);
+    ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
+    const draw = ({c,left,top,scale},x,y,opacity) => {
+      ctx.globalAlpha = opacity;
+      ctx.drawImage(c,left+x,top+y,c.width/scale,c.height/scale);
+    };
+    draw(current.back, Math.sin(.073*t)*7, Math.cos(.083*t)*3, 1);
+    draw(current.front, Math.sin(.112*t+1)*13, Math.cos(.105*t)*5, .9);
+    if (previous && previous !== current) {
+      if (previous.departing === undefined) previous.departing = this.departingBank(previous,current);
+      if (previous.departing) draw(previous.departing, 6*ease, -14*ease, .68*(1-ease));
+    }
     ctx.restore();
   }
 };

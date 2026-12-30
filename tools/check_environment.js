@@ -65,9 +65,46 @@ async function check() {
     expect(saved === snap(), 'render mutated world');
     return layer;
   }
+  const milestones = [];
+  // Check the whole reveal at one fixed camera as well as during zoom. Count
+  // every unambiguous pixel, including newly open and still hidden ground.
+  function checkpoints(layer, prior, x, y) {
+    for (const ms of [0,450,900,1350,1800]) {
+      const before = pixels.slice();
+      sample(layer,prior,ms,x,y,.6,963,548);
+      const tested = pixels.map((n,i)=>n-before[i]);
+      expect(tested.every(Boolean), 'missing visibility class at '+ms);
+      milestones.push({ms,tested});
+    }
+  }
+  function checkDrift(layer) {
+    c.width=982; c.height=582;
+    const p=r.toScreen(32.25,17.4), z=.6;
+    const frame = t => {
+      ctx.resetTransform(); ctx.clearRect(0,0,c.width,c.height);
+      ctx.setTransform(z,0,0,z,c.width/2-p.x*z,c.height/2-p.y*z);
+      env.drawFog(ctx,t,layer,null,1);
+      return ctx.getImageData(0,0,c.width,c.height).data;
+    };
+    const a=frame(2000), b=frame(15680), repeat=frame(2000);
+    let changed=0;
+    for (let i=0;i<a.length;i+=4) {
+      if (Math.abs(a[i]-b[i])>2) changed++;
+      for (let k=i;k<i+4;k++) expect(a[k]===repeat[k],'non-repeatable drift');
+    }
+    expect(changed>1000,'static clouds');
+    return changed;
+  }
+  r.draw(1000);
+  const cached = r.fogLayer;
+  fog.recompute();
+  expect(cached && env.contours()===cached, 'identical visibility rebuilt');
   const start = zone(32,18);
+  const drift = checkDrift(start);
   expect(fog.reveal(TE.QUESTS[0].reveal)>0, 'quest reveal');
   const reward = zone(36,16);
+  checkpoints(reward,start,36,16);
+  expect(reward.state.some((v,i)=>v===2 && start.state[i]!==2),'newly open chunk');
   for (let i=0;i<=108;i++)
     sample(reward,start,i*1800/108,36+Math.sin(i*.035),16,.48+i*.005,507,315);
   fog.owned.fill(1); fog.recompute();
@@ -122,8 +159,18 @@ async function check() {
   const mill = TE.canPlaceBuilding(map,fog,'water_mill',30,19);
   expect(mill.ok && mill.nearRapids && cfg.rapidsBonus===.2,'water mill');
   TE.placeBuilding(map,'water_mill',30,19,mill.nearRapids);
+  fog.owned.fill(0); fog.reveal([[7,3],[7,4],[8,5]]);
+  const beforeRoad = zone(34,18);
   for(let x=27;x<38;x++) TE.placeBuilding(map,x>33?'stone_road':'road',x,18);
+  fog.recompute();
+  const afterRoad = zone(34,18);
+  expect(afterRoad.state.some((v,i)=>v===1 && beforeRoad.state[i]===0),'stone road hints');
+  checkpoints(afterRoad,beforeRoad,34,18);
+  // A corner, an enclosed hole and two separate islands with a tall building.
   for (const [chunks,x,y] of [
+    [[[2,2],[2,3],[2,4],[3,2],[3,4],[4,2],[4,3],[4,4]],14,14],
+    [[[6,3],[6,4],[7,4],[7,5],[8,5],[9,6]],30,18],
+    [[[11,11],[10,11],[11,10]],47,47],
     [[[7,3],[7,4],[8,4],[6,4],[8,5],[8,6],[10,3],[10,4],[8,7]],32,19],
     [[[11,4],[11,5],[11,6],[10,5]],46,22],
     [[[7,3],[7,4],[8,5]],33,19],
@@ -154,7 +201,7 @@ async function check() {
       }
     }
   } finally { r.ctx=dest; r.imgs.crossing_deck=deck; r.imgs.bridge_wood=old; }
-  return { decoded:imgs.length, motion, frames, pixels, bad, first, hintAlpha:range, cells:seen.size };
+  return { decoded:imgs.length, motion, drift, milestones, frames, pixels, bad, first, hintAlpha:range, cells:seen.size };
 }
 
 (async()=>{
