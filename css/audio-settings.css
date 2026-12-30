@@ -1,0 +1,79 @@
+/* An independent end cap, clear of the controls below the resource strip. */
+#resbar:has(+ #audioSettingsButton) { right:82px }
+#audioSettingsButton {
+  position:fixed; z-index:20; top:7px; right:8.5px; width:67px; height:55.5px;
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  font:400 17px/1.1 var(--f-head); color:#ffedbf; text-shadow:0 1px 2px #201308;
+}
+#audioSettingsButton small { color:#ffd088; font:700 12px var(--f-ui) }
+#audioSettingsButton:hover { filter:brightness(1.14) }
+#audioSettingsButton:active { filter:brightness(.93) }
+
+#audioSettings {
+  margin:auto; padding:0 12px 14px; width:min(408px,calc(100vw - 24px));
+  max-width:none; max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; font-size:16px;
+}
+#audioSettings::backdrop { background:#170f09a6 }
+#audioSettings header { padding:14px 0 12px; text-align:center }
+#audioSettings h2 { color:#ffedc8; font:400 25px/1.2 var(--f-head); text-shadow:0 1px 3px #221006 }
+#audioSettings .paper { padding:15px 20px 7px; border-radius:6px }
+#audioSettings .audio-level {
+  display:grid; grid-template-columns:1fr auto; align-items:center;
+  font-weight:700; line-height:1.2; padding:3px 0;
+}
+#audioSettings .audio-level span { color:#2a543d; font-variant-numeric:tabular-nums }
+#audioSettings .audio-level:first-child {
+  border-bottom:1px solid #83532763; margin-bottom:8px; font-size:18px;
+}
+#audioSettings input[type=range] {
+  appearance:none; display:block; grid-column:1/-1; width:100%; min-width:0;
+  margin:0; height:34px; cursor:pointer; border-radius:6px; touch-action:pan-y;
+  background:linear-gradient(to right,var(--moss) var(--level),#b79967 var(--level)) center / 100% 6px no-repeat;
+}
+#audioSettings input::-webkit-slider-thumb {
+  appearance:none; box-sizing:border-box; width:20px; height:20px; border-radius:50%;
+  border:2px solid #4d2c13; background:#dba957;
+  box-shadow:inset 0 0 0 2px #ffdf9b,inset 0 -4px 4px #9e551b87,0 2px 3px #341c1044;
+}
+#audioSettings input::-moz-range-thumb {
+  box-sizing:border-box; width:20px; height:20px; border-radius:50%;
+  border:2px solid #4d2c13; background:#dba957;
+  box-shadow:inset 0 0 0 2px #ffdf9b,inset 0 -4px 4px #9e551b87,0 2px 3px #341c1044;
+}
+#audioSettings .audio-mute {
+  display:flex; gap:9px; align-items:center; min-height:44px; border-top:1px solid #83532763;
+  cursor:pointer; font-weight:700;
+}
+#audioSettings input[type=checkbox] { margin:0; width:21px; height:21px; accent-color:var(--moss); cursor:pointer }
+#audioSettings footer { display:flex; gap:10px; margin-top:12px }
+#audioSettings footer .btn { flex:1; font-size:15px; min-height:40px; padding:7px 4px; white-space:normal }
+@media (min-width:1700px) and (min-height:950px) {
+  #audioSettingsButton, #audioSettings { zoom:1.2 }
+}
+@media (max-width:720px) {
+  #resbar:has(+ #audioSettingsButton) { right:59px }
+  #audioSettingsButton { right:5px; top:5px; width:49px; height:59px; font-size:14px }
+  #audioSettings .paper { padding-inline:14px }
+}
+@media (max-width:370px) {
+  #resbar:has(+ #audioSettingsButton) .res { min-width:min-content; padding-inline:1px }
+}
+@media (max-height:560px) {
+  #audioSettings header { padding:8px 0 }
+  #audioSettings .paper { padding-block:6px }
+  #audioSettings .audio-level { padding:0; font-size:15px }
+  #audioSettings .audio-level:first-child { margin-bottom:3px }
+  #audioSettings input[type=range] { height:30px }
+  #audioSettings .audio-mute { min-height:36px }
+  #audioSettings footer { margin-top:8px }
+}
+@media (max-height:390px) and (min-width:560px) {
+  #audioSettings { width:530px }
+  #audioSettings .paper { display:grid; grid-template-columns:1fr 1fr; column-gap:22px }
+  #audioSettings .audio-level:first-child { border:0; margin-bottom:0 }
+  #audioSettings .audio-mute { grid-column:1/-1 }
+}
+@media (forced-colors:active) {
+  #audioSettings input[type=range], #audioSettings input::-webkit-slider-thumb { appearance:auto }
+}

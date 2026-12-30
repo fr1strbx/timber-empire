@@ -71,6 +71,7 @@
   }
   function showToast(msg, type, sub) {
     type = type || guessToastType(msg);
+    if (type === 'error') TE.soundscape?.reply('deny');
     let title = msg;
     if (sub == null) {
       const m = msg.length > 44 && msg.match(/^(.{8,60}?)(?:: |! )(.+)$/);
@@ -1972,7 +1973,7 @@
     fog.recompute();
     if (type === 'steam_mill') retireWaterMills();
     if (!def.isRoad) { rerouteWorkers(); refreshProblems(); }   // B-1: подстраховка — новые пути у идущих рабочих
-    if (!def.isRoad) { setBuildMode(null); r.siteBurst?.(b, simLast); }
+    if (!def.isRoad) { setBuildMode(null); r.siteBurst?.(b, simLast); TE.soundscape?.reply('build', r, b); }
     if (b.nearRapids) showToast(`Построено: ${def.name}`, 'success', '{i:bolt} Бонус порогов +20% активен!');
     else if (b.nearStone) showToast(`Построено: ${def.name}`, 'success', '{i:stone} Каменная гряда рядом: +20% камня за бартер!');
     else if (def.isRoad) {
@@ -2029,6 +2030,7 @@
     state.storageCap = Math.max(state.storageCap, nx.cap);
     syncBuildingLevels();
     r.siteBurst?.(stBld, simLast, true);
+    TE.soundscape?.reply('upgrade', r, stBld);
     showToast(`Склад древесины расширен до ${nx.cap}`, 'success', nx.level === 2 ? 'Запас для мегапроекта готов.' : `Уровень ${nx.level} из ${storageMaxLevel()}.`);
     checkQuest();
     renderUI();
@@ -2166,6 +2168,7 @@
     state.coins += earned;
     state.tradeEarned = (state.tradeEarned || 0) + earned;
     const loadBld = map.buildings.find(b => b.type === 'loading');
+    TE.soundscape?.reply('reward');
     if (loadBld && r.addPopup) r.addPopup(loadBld.x + 1, loadBld.y + 0.5, `+${earned}`, 'coins', '#ffd56a');
     showToast(`Обоз отправлен в Город: +${earned} {i:coins}`, 'reward');
     renderUI();
@@ -3166,6 +3169,7 @@
     }
     if (q.reveal) fog.reveal(q.reveal);
     quests.done.push(q.id);
+    TE.soundscape?.reply('quest');
 
     const proceedToNext = () => {
       quests.i++;
@@ -3857,6 +3861,7 @@
     state.coins += earned;
     state.tradeEarned = (state.tradeEarned || 0) + earned;
     state.echelons = (state.echelons || 0) + 1;
+    TE.soundscape?.reply('reward');
     showToast(`Эшелон ушёл: +${earned} {i:coins}`, 'reward', `${B[key]} ${resGen(key)} по ${unitPrice(key)} × ${state.incomeMult}.`);
     checkQuest();
     renderUI();
@@ -4367,6 +4372,7 @@
     // ×10: за кадр надо пройти ~10 шагов; бюджет чуть выше, иначе скорость не дотягивает до десяти
     advanceSim(target, target - simLast > 2000 ? 40 : (simScale > 1 ? 28 : 12), 'rafSteps');
     renderFrame(wall);
+    TE.soundscape?.frame(r, simLast, wall);
     rafId = requestAnimationFrame(loop);
   }
   // Тик фона: rAF не идёт (вкладка скрыта/свёрнута) — двигаем симуляцию и автосохранение, канвас не рисуем
@@ -4399,6 +4405,7 @@
   }
   function stopLoop() {   // выход из аккаунта: останавливаем rAF и фоновый тикер
     loopRunning = false;
+    TE.audio?.stop();
     if (rafId) cancelAnimationFrame(rafId);
     if (bgWorker) { try { bgWorker.postMessage('stop'); bgWorker.terminate(); } catch (e) {} bgWorker = null; }
     if (bgTimer) { clearInterval(bgTimer); bgTimer = 0; }
@@ -4588,6 +4595,8 @@
   window.TE.game.snapshot = snapshotGame;
   window.TE.game.restore = restoreGame;
   if (TE.Cloud && TE.Cloud.attach) TE.Cloud.attach(window.TE.game);
+  TE.audio?.mountSettings();
+  TE.audio?.start();
   rafId = requestAnimationFrame(loop);
   startBgTicker();
 })();
