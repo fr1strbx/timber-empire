@@ -1,0 +1,369 @@
+{
+  "generator": "ImageGen",
+  "baseline": "6b44dedcadb774f814065ce2d3c3bc55a1549822",
+  "source": "Native PNG output. No changes in size, encoding or pixel values.",
+  "prompts": "prompts.json",
+  "references": "Paths under assets/ are relative to the baseline game repository. edge.png is a baseline screenshot showing the fog at the corner of the playable map. All other unqualified PNG names are sibling originals.",
+  "coordinates": "Top-left origin. Cell and content rectangles are [left,top,right,bottom] in source pixels. Right and bottom are exclusive. Atlas order is left to right, then top to bottom. Content bounds use alpha > 3 on the original 0 to 255 scale to ignore faint residual matte. UV coordinates start at (0,0) at top left and end at (1,1) at bottom right.",
+  "uv": "All RGB textures are flat terrain materials before isometric projection. Flow is left to right. Both banks have land at the top. Original opposite image edges differ. Blend or stitch the runtime texture horizontally for periodic sampling. Give the banks a different phase to avoid coincident meadow detail.",
+  "edgeMetric": "Mean absolute difference between the first and last RGB columns, in channel levels on the 0 to 255 scale. A raw source measurement before the game texture preparation step.",
+  "files": [
+    {
+      "file": "water.png",
+      "role": "Moving water with broken skylight and soft riverbed detail.",
+      "size": [
+        1774,
+        887
+      ],
+      "mode": "RGB",
+      "bytes": 1815497,
+      "sha256": "96e368a7cdaba8cccb3623e7be4874fc33ec8e8ff68da86bcfa8ddd64cc7378c",
+      "bounds": [
+        0,
+        0,
+        1774,
+        887
+      ],
+      "rgbEdgeDifference": 4.917
+    },
+    {
+      "file": "bank_light.png",
+      "role": "Sun-facing eroded ochre bank with cobbles, roots and shallow gravel.",
+      "size": [
+        2172,
+        724
+      ],
+      "mode": "RGB",
+      "bytes": 2592529,
+      "sha256": "b1b5a2fc2efd7ed26a04fc6ed9018ef6756e1260283d96c8e3eb08b914b6dde9",
+      "bounds": [
+        0,
+        0,
+        2172,
+        724
+      ],
+      "rgbEdgeDifference": 10.267,
+      "estimatedGrassLipV": 0.4,
+      "estimatedWetContactV": 0.675,
+      "openWaterV": 0.85
+    },
+    {
+      "file": "clouds.png",
+      "role": "Atmospheric fog pieces and one wisp. Protect the visible region after moving the sprites.",
+      "size": [
+        1536,
+        1024
+      ],
+      "mode": "RGBA",
+      "bytes": 1631394,
+      "sha256": "891e5144777a9517a65fc5eae388fb7af7ee6c5fb0094579601e581901f16f7d",
+      "atlas": [
+        {
+          "name": "Low bank with the crown on the left",
+          "cell": [
+            0,
+            0,
+            768,
+            512
+          ],
+          "bounds": [
+            7,
+            118,
+            738,
+            437
+          ],
+          "alphaRange": [
+            0,
+            253
+          ],
+          "maxAlphaAtCellEdge": 2
+        },
+        {
+          "name": "Full bank with raised right edge",
+          "cell": [
+            768,
+            0,
+            1536,
+            512
+          ],
+          "bounds": [
+            771,
+            82,
+            1525,
+            468
+          ],
+          "alphaRange": [
+            0,
+            254
+          ],
+          "maxAlphaAtCellEdge": 2
+        },
+        {
+          "name": "Wind-swept mist",
+          "cell": [
+            0,
+            512,
+            768,
+            1024
+          ],
+          "bounds": [
+            15,
+            629,
+            754,
+            926
+          ],
+          "alphaRange": [
+            0,
+            253
+          ],
+          "maxAlphaAtCellEdge": 2
+        },
+        {
+          "name": "Thin trailing wisp",
+          "cell": [
+            768,
+            512,
+            1536,
+            1024
+          ],
+          "bounds": [
+            775,
+            672,
+            1510,
+            879
+          ],
+          "alphaRange": [
+            0,
+            253
+          ],
+          "maxAlphaAtCellEdge": 2
+        }
+      ]
+    },
+    {
+      "file": "bank_dark.png",
+      "role": "Shaded bank with mossy stone ledges and recessed wet soil.",
+      "size": [
+        2172,
+        724
+      ],
+      "mode": "RGB",
+      "bytes": 2539404,
+      "sha256": "8f17b2cdaf480924108eefae61f4f922ae4aa7b405ba19d2f341efb0e712f963",
+      "bounds": [
+        0,
+        0,
+        2172,
+        724
+      ],
+      "rgbEdgeDifference": 12.905,
+      "estimatedGrassLipV": 0.4,
+      "estimatedWetContactV": 0.68,
+      "openWaterV": 0.85
+    },
+    {
+      "file": "ripples.png",
+      "role": "Finer surface glints for independent motion over the river.",
+      "size": [
+        2172,
+        724
+      ],
+      "mode": "RGB",
+      "bytes": 1725521,
+      "sha256": "9bbf18d0596dd64575715372ab765dd475ed2324c65a33b8bbf12458c2af04ca",
+      "bounds": [
+        0,
+        0,
+        2172,
+        724
+      ],
+      "rgbEdgeDifference": 4.744
+    },
+    {
+      "file": "rocks.png",
+      "role": "Stationary boulder groups for rapids. Composite wake foam separately.",
+      "size": [
+        2061,
+        763
+      ],
+      "mode": "RGBA",
+      "bytes": 798171,
+      "sha256": "715f67efbf62bdce329b954b2573e4033c27a6e8b2ed179260568924c986ef5f",
+      "atlas": [
+        {
+          "name": "Granite head with a broken pebble trail",
+          "cell": [
+            0,
+            0,
+            1030,
+            381
+          ],
+          "bounds": [
+            171,
+            78,
+            839,
+            304
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "maxAlphaAtCellEdge": 1
+        },
+        {
+          "name": "Paired slate slabs and copper cobbles",
+          "cell": [
+            1030,
+            0,
+            2061,
+            381
+          ],
+          "bounds": [
+            1215,
+            75,
+            1883,
+            313
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "maxAlphaAtCellEdge": 1
+        },
+        {
+          "name": "Low cobble chain with the main boulder on the right",
+          "cell": [
+            0,
+            381,
+            1030,
+            763
+          ],
+          "bounds": [
+            170,
+            485,
+            859,
+            665
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "maxAlphaAtCellEdge": 1
+        },
+        {
+          "name": "Single broad split rock and two companions",
+          "cell": [
+            1030,
+            381,
+            2061,
+            763
+          ],
+          "bounds": [
+            1260,
+            469,
+            1831,
+            676
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "maxAlphaAtCellEdge": 1
+        }
+      ]
+    },
+    {
+      "file": "wakes.png",
+      "role": "Foam travels from the left nose to right tail in the flow coordinate system.",
+      "size": [
+        2057,
+        765
+      ],
+      "mode": "RGBA",
+      "bytes": 1111438,
+      "sha256": "93a15e09ce0a9ab148e5a70fb5272d3ddb71ee1a608e70283e45076117e6f8b7",
+      "atlas": [
+        {
+          "name": "Split bow wake",
+          "cell": [
+            0,
+            0,
+            1028,
+            382
+          ],
+          "bounds": [
+            154,
+            87,
+            895,
+            342
+          ],
+          "alphaRange": [
+            0,
+            252
+          ],
+          "maxAlphaAtCellEdge": 2
+        },
+        {
+          "name": "Narrow curled pile wake",
+          "cell": [
+            1028,
+            0,
+            2057,
+            382
+          ],
+          "bounds": [
+            1129,
+            135,
+            1930,
+            297
+          ],
+          "alphaRange": [
+            0,
+            253
+          ],
+          "maxAlphaAtCellEdge": 1
+        },
+        {
+          "name": "Broader churning turbulence",
+          "cell": [
+            0,
+            382,
+            1028,
+            765
+          ],
+          "bounds": [
+            164,
+            458,
+            882,
+            672
+          ],
+          "alphaRange": [
+            0,
+            253
+          ],
+          "maxAlphaAtCellEdge": 2
+        },
+        {
+          "name": "Dispersing slender wake",
+          "cell": [
+            1028,
+            382,
+            2057,
+            765
+          ],
+          "bounds": [
+            1110,
+            503,
+            1922,
+            634
+          ],
+          "alphaRange": [
+            0,
+            249
+          ],
+          "maxAlphaAtCellEdge": 1
+        }
+      ]
+    }
+  ]
+}

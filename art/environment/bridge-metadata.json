@@ -1,0 +1,206 @@
+{
+  "seed": 1337,
+  "bridge": {
+    "x": 33,
+    "w": 2,
+    "y0": 19.095775678236766,
+    "y1": 25.29577567823676
+  },
+  "centerGrid": [
+    34,
+    22.195775678236764
+  ],
+  "centerWorld": [
+    755.4703565928471,
+    1798.2648217035764
+  ],
+  "drawRectFromCenter": [
+    -280,
+    -180,
+    560,
+    340
+  ],
+  "frame": [
+    952,
+    578
+  ],
+  "pixelsPerWorldPixel": 1.7,
+  "native": {
+    "frame": [
+      1536,
+      1024
+    ],
+    "center": [
+      768,
+      554
+    ],
+    "deckCorners": {
+      "T": [
+        1124,
+        208
+      ],
+      "R": [
+        1460,
+        376
+      ],
+      "B": [
+        412,
+        900
+      ],
+      "L": [
+        76,
+        732
+      ]
+    },
+    "across": "y+x/2 = 770 to 1106",
+    "along": "y−x/2 = −354 to 694"
+  },
+  "deckCornersFromCenter": {
+    "T": [
+      134.4,
+      -131.2
+    ],
+    "R": [
+      262.4,
+      -67.2
+    ],
+    "B": [
+      -134.4,
+      131.2
+    ],
+    "L": [
+      -262.4,
+      67.2
+    ]
+  },
+  "workers": {
+    "laneCenters": [
+      33.5,
+      34.5
+    ],
+    "cellCenterY": [
+      19.5,
+      20.5,
+      21.5,
+      22.5,
+      23.5,
+      24.5,
+      25.5
+    ],
+    "roadJoinsY": [
+      19,
+      26
+    ]
+  },
+  "pilesFromCenter": [
+    [
+      -35.806,
+      106.6649,
+      "bank"
+    ],
+    [
+      61.9655,
+      71.8744,
+      "river"
+    ],
+    [
+      159.2689,
+      22.6513,
+      "river"
+    ]
+  ],
+  "foregroundRail": {
+    "postTopsFromCenter": [
+      [
+        -131.9554,
+        83.8825
+      ],
+      [
+        -83.3354,
+        60.2963
+      ],
+      [
+        -34.7764,
+        36.0549
+      ],
+      [
+        13.1387,
+        12.0973
+      ],
+      [
+        61.6031,
+        -12.0968
+      ],
+      [
+        109.536,
+        -36.2537
+      ],
+      [
+        157.9994,
+        -60.5997
+      ],
+      [
+        205.7813,
+        -84.6049
+      ],
+      [
+        253.5851,
+        -108.1259
+      ]
+    ],
+    "mask": "crossing_rail.png",
+    "operation": "destination-out",
+    "role": "Apply only to the buffer of a crossing worker behind the near handrail. The full plate includes the rail to prevent resampling seams at low zoom."
+  },
+  "alphaMarginsAt8": {
+    "order": "left top right bottom",
+    "crossing_deck": [
+      28,
+      16,
+      29,
+      27
+    ],
+    "crossing_rail": [
+      238,
+      122,
+      31,
+      30
+    ]
+  },
+  "registration": "The painted long and short deck bounds fit via a single affine correction under 1% along each isometric axis. Post silhouettes may extend beyond the reference plane. The native master remains untouched. The derived PNG shortens the bank-side pile with a static alpha cut.",
+  "fallback": {
+    "native": [
+      420,
+      270
+    ],
+    "center": [
+      212.5,
+      127.25
+    ],
+    "corners": {
+      "T": [
+        306.5,
+        45.75
+      ],
+      "R": [
+        375.5,
+        80.25
+      ],
+      "B": [
+        118.5,
+        208.75
+      ],
+      "L": [
+        49.5,
+        174.25
+      ]
+    },
+    "linearCanvas": [
+      1.6995206676817234,
+      0.07777589804319629,
+      0.31110359217278516,
+      1.6995206676817234
+    ],
+    "instructions": "Use only with the original 420 by 270 PNG. Translate to deck center, apply linearCanvas as the linear part of ctx.transform then drawImage at (−212.5,−127.25) with the original pixel size. Disable the new rail mask and pier wakes for this fallback."
+  }
+}

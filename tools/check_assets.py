@@ -12,6 +12,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 UNPACK = 'c6c4ceb9cf9b3eefe0ba71e09659670bdc41e1e0'
+ISO = '6b44dedcadb774f814065ce2d3c3bc55a1549822'
 BASE = '90b2be738a7d3ae6601c97c898410867ca5e2990'
 
 
@@ -54,6 +55,41 @@ def check_registration(key, info):
             require(all(0 <= pos <= 1 for pos in anchor[label]), key + ' ' + label)
 
 
+def environment(registry, allowed):
+    folder = ROOT / 'art/environment'
+    meta = json.loads((folder / 'manifest.json').read_text(), object_pairs_hook=unique)
+    require(meta['base'] == ISO, 'environment baseline')
+    reg = json.loads(registry.split('window.ENVIRONMENT_ART = ')[1].split(';')[0], object_pairs_hook=unique)
+    require(reg == meta['registration'], 'environment registration')
+    bridge = json.loads((folder / 'bridge-metadata.json').read_text())
+    require(reg['crossing']['rect'] == bridge['drawRectFromCenter'] and
+            reg['crossing']['piles'] == [v[:2] for v in bridge['pilesFromCenter'] if v[2] == 'river'],
+            'crossing contacts')
+    masters = meta['masters']
+    prompts = json.loads((folder / 'prompts.json').read_text())
+    require(len(masters) == len(prompts) == 8 and set(masters) == {p['file'] for p in prompts}
+            == {p.name for p in (folder / 'masters').glob('*.png')}, 'environment master coverage')
+    for name, info in masters.items():
+        require(info['path'] == 'art/environment/masters/' + name, name)
+        data = (ROOT / info['path']).read_bytes()
+        require(data[24:26] == bytes([8, {'RGB': 2, 'RGBA': 6}[info['mode']]])
+                and list(struct.unpack('>II', data[16:24])) == info['size']
+                and len(data) == info['bytes'] and sha256(data).hexdigest() == info['sha256'], name)
+    keys = {'river_bed', 'river_ripples', 'bank_light', 'bank_dark', 'river_stones',
+            'river_wakes', 'cloud_banks', 'crossing_deck', 'crossing_rail'}
+    require(set(meta['assets']) == keys and {v['master'] for v in meta['assets'].values()} == set(masters),
+            'environment keys')
+    for key, item in meta['assets'].items():
+        info = item['runtime']
+        require(key not in allowed and info['path'].startswith(('assets/terrain/', 'assets/effects/')), key)
+        if key.startswith('crossing_'):
+            require(info['size'] == bridge['frame'] and item['master'] == 'bridge.png', key)
+        if key in ('river_stones', 'river_wakes', 'cloud_banks'):
+            require(all(size % 2 == 0 for size in info['size']), key + ' atlas')
+        allowed[key] = info
+    return len(keys)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', action='store_true', help='requires original Git history')
@@ -92,7 +128,12 @@ def main():
             allowed[key + '_shadow'] = info['shadow']
     require(masters == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'art/masters').rglob('*.png')},
             'master coverage')
+    added = environment(registry, allowed)
     if args.baseline:
+        require((ROOT / 'assets/inventory.tsv').read_bytes().startswith(original('assets/inventory.tsv', ISO)),
+                'modified pre-existing asset inventory')
+        for name in ('js/main.js', 'js/config.js', 'js/assets.js', 'art/manifest.json'):
+            require(original(name, ISO) == (ROOT / name).read_bytes(), name)
         source = original('assets_data.js').decode()
         records = re.findall(r'"(\w+)"\s*:\s*"(data:image/[^"]+)"', source)
         unpack = list(csv.DictReader(original('assets/inventory.tsv', UNPACK).decode().splitlines(), delimiter='\t'))
@@ -139,7 +180,7 @@ def main():
         total += len(data)
     require(urls == expected and list(urls) == list(seen), 'key order or URL')
     require(set(allowed) <= set(urls), 'unregistered art')
-    require(len(rows) == 223 and len(urls) == 217 and len(masters) == 33, 'art counts')
+    require(len(rows) == 223 + added and len(urls) == 217 + added and len(masters) == 33, 'art counts')
     if args.baseline:
         require(list(urls)[:195] == list(dict(records)), 'original key order')
     thumbs = json.loads((ROOT / 'assets/ui/thumbs.json').read_text(), object_pairs_hook=unique)
@@ -152,7 +193,7 @@ def main():
         paths.add(path)
     require(paths == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'assets').rglob('*.png')},
             'unexpected or missing PNG')
-    print(f'OK: {len(rows)} registry PNGs ({total} bytes), {len(urls)} keys, {len(masters)} masters, {len(thumbs)} local thumbnails')
+    print(f'OK: {len(rows)} registry PNGs ({total} bytes), {len(urls)} keys, {len(masters)} building/forest masters, 8 environment masters, {len(thumbs)} local thumbnails')
 
 
 if __name__ == '__main__':

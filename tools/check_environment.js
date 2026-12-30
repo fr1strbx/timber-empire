@@ -1,0 +1,190 @@
+// Optional Node/Playwright QA. Nothing leaves the browser. All requests, including
+// authentication and saves, are answered locally. No real storage state is loaded.
+'use strict';
+const { chromium } = require('playwright');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const url = 'http://127.0.0.1/timber-empire/';
+
+async function check() {
+  TE.game.stopLoop();
+  const { r, map, fog } = TE.game, env = r.env, cfg = TE.CONFIG;
+  const expect = (ok, msg) => { if (!ok) throw Error(msg); };
+  const imgs = Object.values(ASSET_DATA).map(src => Object.assign(new Image(), { src }));
+  await Promise.all(imgs.map(im => im.decode()));
+  expect(TE.RIVER_HALF === 1.9 && env.axis.length === 193, 'channel dimensions');
+  expect(env.axis.every(({x,y}, i) => x === i / 4 && y === TE.riverY(x)), 'channel axis');
+  const original = fog.owned.slice(), bridge = map.bridge, floor = Math.floor;
+  const y0 = floor(bridge.y0), y1 = floor(bridge.y1);
+  expect(bridge.x === 33 && bridge.w === 2 && y0 === 19 && y1 === 25, 'crossing');
+  expect(map.tiles.filter(t => t.obj === TE.OBJ.RAPIDS).length === 7, 'rapids');
+  for (const x of [33, 34]) for (const [a, b] of [[y0, y1], [y1, y0]]) {
+    const path = TE.Logistics.walkRoute(map, [{x, y:a}], new Set([x + ',' + b]));
+    expect(path && path.length === 7 && path.every(p => map.at(p.x, p.y).obj === TE.OBJ.BRIDGE), 'worker lane');
+    expect(TE.Logistics.pathRoute(map,x,a,x,b+Math.sign(b-a))?.length === 7, 'road link');
+  }
+
+  const c = document.createElement('canvas'), ctx = c.getContext('2d', {willReadFrequently:true});
+  const pixels = [0,0,0], bad = [0,0,0], range = [255,0], seen = new Set();
+  let frames = 0, first = null;
+  function sample(layer, prev, elapsed, x, y, z, width, height) {
+    const cam = r.toScreen(x,y);
+    c.width = width; c.height = height;
+    ctx.setTransform(z,0,0,z,width/2-cam.x*z,height/2-cam.y*z);
+    env.drawFog(ctx, 17321 + frames * 991, layer, prev, elapsed / 1800);
+    const data = ctx.getImageData(0,0,width,height).data, { W,H } = map;
+    // Test the whole interior, including all internal shared edges. Reject a
+    // sample only if its pixel square intersects a DIFFERENT visibility region.
+    const eps = (.5 / r.TW + .5 / r.TH) / z + 1e-7;
+    for (let py=0; py<height; py++) for (let px=0; px<width; px++) {
+      const u = ((px+.5-width/2)/z+cam.x)/r.TW, v = ((py+.5-height/2)/z+cam.y)/r.TH;
+      const i=u+v, j=v-u, a=floor(i), b=floor(j);
+      if (a<0 || a>=W || b<0 || b>=H) continue;
+      const state = fog.get(a,b);
+      const left=floor(i-eps), right=floor(i+eps), top=floor(j-eps), bottom=floor(j+eps);
+      if (left<0 || right>=W || top<0 || bottom>=H) continue;
+      if (left!==right || top!==bottom) {
+        if (fog.get(left,top)!==state || fog.get(right,bottom)!==state ||
+            fog.get(left,bottom)!==state || fog.get(right,top)!==state) continue;
+      }
+      const alpha = data[4*(py*width+px)+3];
+      pixels[state]++; if (state===2) seen.add(a+b*W);
+      if (state===1) { range[0]=Math.min(range[0],alpha); range[1]=Math.max(range[1],alpha); }
+      if ((state===2 && alpha!==0) || (state===0 && alpha!==255) || (state===1 && alpha===255)) {
+        bad[state]++; first ??= {frames,px,py,i,j,z,state,alpha};
+      }
+    }
+    frames++;
+  }
+  const snap = () => JSON.stringify([map.tiles.map(t=>[t.terrain,t.obj]),bridge,fog.owned,fog.state,
+    TE.canPlaceBuilding(map,fog,'water_mill',30,19)]);
+  function zone(x,y) {
+    const saved = snap(), layer = env.contours();
+    for (const z of [.3,.6,1,1.6]) sample(layer,null,1800,x+.235,y+.171,z,748,443);
+    expect(saved === snap(), 'render mutated world');
+    return layer;
+  }
+  const start = zone(32,18);
+  expect(fog.reveal(TE.QUESTS[0].reveal)>0, 'quest reveal');
+  const reward = zone(36,16);
+  for (let i=0;i<=108;i++)
+    sample(reward,start,i*1800/108,36+Math.sin(i*.035),16,.48+i*.005,507,315);
+  fog.owned.fill(1); fog.recompute();
+  const all = zone(33,22);
+  sample(all,null,1800,24,24,.3,1890,958);
+  expect(seen.size===map.tiles.length, 'map coverage');
+  // Pixel test at a bend. Drive the supplied simulation clock, including
+  // two identical ticks and the exact wrap of the fine ripple texture.
+  const actual = r.ctx, originalCamera = { ...r.cam };
+  let motion;
+  try {
+    r.centerOn(15, TE.riverY(15)); r.cam.zoom=1.6;
+    r.fogLayer=all;
+    const surf = document.createElement('canvas');
+    surf.width=810; surf.height=510;
+    const g=surf.getContext('2d',{willReadFrequently:true}), z=r.cam.zoom;
+    const px=surf.width/2-r.cam.x*z, py=surf.height/2-r.cam.y*z;
+    const snapAt = time=>{
+      g.resetTransform(); g.clearRect(0,0,surf.width,surf.height);
+      g.setTransform(z,0,0,z,px,py);
+      env.river(time);
+      return g.getImageData(0,0,surf.width,surf.height).data;
+    };
+    r.ctx=g;
+    const reset=1000*7.65/.79;
+    const a=snapAt(reset-1), repeat=snapAt(reset-1), b=snapAt(reset+1), after=snapAt(reset+999);
+    let land=0, water=0, still=0, seam=0, maxDelta=0;
+    for (let k=0;k<a.length;k+=4) {
+      const x=((k/4)%surf.width+.5-px)/z, y=(floor(k/4/surf.width)+.5-py)/z;
+      const u=x/r.TW+y/r.TH, v=y/r.TH-x/r.TW;
+      const delta=(p,q)=>Math.max(...[0,1,2,3].map(j=>Math.abs(p[k+j]-q[k+j])));
+      if(delta(a,repeat)) still++;
+      const d=delta(a,b);
+      maxDelta=Math.max(maxDelta,d);
+      if (d>15) seam++;
+      if (delta(a,after)>1) {
+        if(Math.abs(v-TE.riverY(u))>TE.RIVER_HALF+.025) land++;
+        else water++;
+      }
+    }
+    motion={still,land,water,seam,maxDelta};
+    expect(still===0 && land===0 && water>1000 && seam<300, 'motion '+JSON.stringify(motion));
+    const calls=[], draw=g.drawImage.bind(g);
+    g.drawImage=(img,...args)=>{if(img===r.imgs.river_stones)calls.push(args);draw(img,...args);};
+    for(const part of map.tiles.filter(p=>p.obj===TE.OBJ.RAPIDS)) {
+      const pos=r.toScreen(part.x+.5,part.y+.5);
+      for(const t of [0,50,300,1030,22000]) env.rapids(pos.x,pos.y,part,t);
+      expect(calls.length===5 && calls.every(v=>String(v)===String(calls[0])), 'moving rock');
+      calls.length=0;
+    }
+  } finally { r.ctx=actual; Object.assign(r.cam,originalCamera); }
+  const mill = TE.canPlaceBuilding(map,fog,'water_mill',30,19);
+  expect(mill.ok && mill.nearRapids && cfg.rapidsBonus===.2,'water mill');
+  TE.placeBuilding(map,'water_mill',30,19,mill.nearRapids);
+  for(let x=27;x<38;x++) TE.placeBuilding(map,x>33?'stone_road':'road',x,18);
+  for (const [chunks,x,y] of [
+    [[[7,3],[7,4],[8,4],[6,4],[8,5],[8,6],[10,3],[10,4],[8,7]],32,19],
+    [[[11,4],[11,5],[11,6],[10,5]],46,22],
+    [[[7,3],[7,4],[8,5]],33,19],
+    [[[0,0],[0,1],[2,2],[3,3]],3,3]
+  ]) {
+    fog.owned.fill(0); fog.reveal(chunks); zone(x,y);
+  }
+  fog.owned.set(original); fog.recompute();
+  // Verify real and fallback crossing frames, including both approach thresholds.
+  const deck = r.imgs.crossing_deck, old = r.imgs.bridge_wood;
+  const p = r.toScreen(34, (bridge.y0+bridge.y1)/2);
+  const dest = r.ctx;
+  c.width=1000; c.height=600;
+  try {
+    r.ctx=ctx;
+    for (let k=0;k<3;k++) {
+      if (k===1) r.imgs.crossing_deck=null;
+      if (k===2) r.imgs.bridge_wood=null;
+      ctx.resetTransform(); ctx.clearRect(0,0,c.width,c.height);
+      ctx.translate(500-p.x,300-p.y);
+      env.crossing(bridge,1234);
+      expect(!!env.rail === (k===0),'rail mask');
+      const data = ctx.getImageData(0,0,1000,600).data;
+      for(const x of [33.5,34.5]) for(let y=19.5;y<=25.5;y+=.125) {
+        const v=r.toScreen(x,y);
+        const opacity=data[4*(floor(300+v.y-p.y)*1000+floor(500+v.x-p.x))+3];
+        expect(opacity>100,'missing deck '+[x,y,k,opacity]);
+      }
+    }
+  } finally { r.ctx=dest; r.imgs.crossing_deck=deck; r.imgs.bridge_wood=old; }
+  return { decoded:imgs.length, motion, frames, pixels, bad, first, hintAlpha:range, cells:seen.size };
+}
+
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH, args:['--disable-gpu']});
+  try {
+    const page=await browser.newPage({serviceWorkers:'block'}), errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('response',res=>{if (!res.ok()) errors.push(res.url());});
+    page.on('requestfailed',req=>errors.push(req.url()));
+    page.on('console',msg=>{if (msg.type()==='error') errors.push(msg.text());});
+    await page.route('**/*',async route=>{
+      const target=route.request().url();
+      if (!target.startsWith(url)) {errors.push(target);return route.abort();}
+      const file=path.resolve(root,new URL(target).pathname.slice('/timber-empire/'.length)||'index.html');
+      if (!file.startsWith(root+path.sep)) return route.abort();
+      return route.fulfill({path:file});
+    });
+    await page.addInitScript(()=>{
+      const request=window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame=fn=>fn.name==='loop'?0:request(fn);
+      window.fetch=async endpoint=>Response.json(endpoint.includes('/auth/')
+        ?{access_token:'mock',refresh_token:'mock',user:{id:'fixture',email:'fixture@example.invalid',app_metadata:{username:'Fixture'}}}
+        :[]);
+    });
+    await page.goto(url);
+    await page.fill('#authLogin','Fixture'); await page.fill('#authPass','fake');
+    await page.click('#authSubmit'); await page.waitForFunction(()=>window.TE?.game?.sel);
+    const result=await page.evaluate(check);
+    console.log(JSON.stringify(result));
+    assert.deepEqual(errors,[]); assert.deepEqual(result.bad,[0,0,0]);
+    assert(result.pixels.every(Boolean) && result.hintAlpha[0]>0 && result.hintAlpha[1]<255);
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

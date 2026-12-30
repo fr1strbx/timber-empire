@@ -14,7 +14,8 @@ TE.Renderer = class {
     this.ghost = null;
     this.workers = [];
     this.popups = [];
-    this.buildRiverGeometry(); this.grassV2 = this.useGrassV2(); this.groundLayer = this.buildGround(); this.fogVer = -1;
+    this.buildRiverGeometry(); this.env = new TE.Environment(this);
+    this.grassV2 = this.useGrassV2(); this.groundLayer = this.buildGround(); this.fogVer = -1;
   }
   toScreen(x, y) { return { x: (x - y) * this.TW / 2, y: (x + y) * this.TH / 2 }; }
   gridPoint(px, py) {
@@ -35,68 +36,27 @@ TE.Renderer = class {
   diamond(ctx, sx, sy) { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + this.TW / 2, sy + this.TH / 2); ctx.lineTo(sx, sy + this.TH); ctx.lineTo(sx - this.TW / 2, sy + this.TH / 2); ctx.closePath(); }
   mapPath(ctx) { const { W, H } = this.map, a = this.toScreen(0, 0), b = this.toScreen(W, 0), c = this.toScreen(W, H), d = this.toScreen(0, H);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); }
-  // Полоса реки между смещениями o1..o2 от осевой (в клетках сетки)
-  bandPath(ctx, o1, o2, wob = 0) { const pts = this.river; ctx.beginPath();
-    pts.forEach((p, i) => { const q = this.toScreen(p.x, p.y + o1 + wob * Math.sin(p.x * 1.7)); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
-    for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i], q = this.toScreen(p.x, p.y + o2 + wob * Math.sin(p.x * 1.3 + 2)); ctx.lineTo(q.x, q.y); } ctx.closePath(); }
   buildRiverGeometry() { this.river = []; for (let x = -1; x <= this.map.W + 1; x += 0.25) this.river.push({ x, y: TE.riverY(x) }); }
   layerCtx() { const c = document.createElement('canvas'); c.width = this.cw; c.height = this.chh; const g = c.getContext('2d'); g.setTransform(this.S, 0, 0, this.S, this.ox * this.S, this.oy * this.S); return [c, g]; }
   buildGround() {
-    let [c, g] = this.layerCtx(), { W, H } = this.map, R = TE.RIVER_HALF, rnd = TE.makeRng(7), TH = this.TH, D = this.DEPTH;
+    const [c, g] = this.layerCtx(), { W, H } = this.map, TH = this.TH, D = this.DEPTH;
     // 1) Края острова: земляные бока (SW и SE)
     const A = this.toScreen(W, 0), B = this.toScreen(W, H), C = this.toScreen(0, H);
     const side = (p, q, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.lineTo(q.x, q.y + D); g.lineTo(p.x, p.y + D); g.closePath(); g.fill(); };
     side(C, B, '#7a4a2a'); side(B, A, '#5e3820');
     g.strokeStyle = 'rgba(40,20,10,.35)'; g.lineWidth = 2; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(C.x, C.y + i * D / 4); g.lineTo(B.x, B.y + i * D / 4); g.lineTo(A.x, A.y + i * D / 4); g.stroke(); }
-    // вода, стекающая с края там, где река выходит за остров (сторона x=W)
-    const r0 = TE.riverY(W) - R, r1 = TE.riverY(W) + R, p0 = this.toScreen(W, r0), p1 = this.toScreen(W, r1);
-    const wg = g.createLinearGradient(0, p0.y, 0, p0.y + D); wg.addColorStop(0, '#6fe3ee'); wg.addColorStop(1, '#2a9fc0');
-    g.fillStyle = wg; g.beginPath(); g.moveTo(p0.x, p0.y); g.lineTo(p1.x, p1.y); g.lineTo(p1.x, p1.y + D); g.lineTo(p0.x, p0.y + D); g.closePath(); g.fill();
-    // 2) Сплошная мягкая трава (НЕ МЕНЯТЬ формулу и GRASS_ANCHORS!)
+    // Continuous ground beneath the soft margins of the channel, including the legacy grass switch.
     g.save(); this.mapPath(g); g.clip();
-    // GRASS_V2: новая трава grass2_XX рисуется каждый кадр (drawGrassV2), поэтому река/берег уходят в отдельный кэш riverLayer поверх неё.
-    // Старая трава ниже не тронута и работает при TE.GRASS_V2 = false или если grass2 не загрузились.
-    this.riverLayer = null;
-    if (this.grassV2) { g.restore(); const base = c; [this.riverLayer, g] = this.riverCtx(); g.save(); this.mapPath(g); g.clip(); c = base; } else {
+    if (!this.grassV2) {
     const { map } = this, GA = window.GRASS_ANCHORS || {};
     for (let s = 0; s < W + H - 1; s++) for (let x = Math.max(0, s - H + 1); x <= Math.min(s, W - 1); x++) { const t = map.at(x, s - x);
-      if (t.terrain === TE.TERRAIN.WATER) continue;   // под рекой траву не рисуем — иначе спрайты свисают в русло
       const key = TE.pickGrass(t), img = this.imgs[key], a = GA[key]; if (!img || !img.width || !a) continue;
       const fw = a.x1 - a.x0, k = this.TW * 1.06 / fw, cyS = a.bottom - fw * 0.366;   // центр верхней грани в пикселях спрайта
       const p = this.toScreen(t.x, t.y); g.drawImage(img, p.x - (a.x0 + fw / 2) * k, p.y + TH / 2 - cyS * k, img.width * k, img.height * k); }
     }
-    // 3) Река: непрозрачная подложка перекрывает свисающую траву; берег снаружи, вода строго в ±R
-    // Широкая земляная маска (берег+русло) — глушит траву, без дыр в кэше
-    g.fillStyle = '#4e321c'; this.bandPath(g, -R - .55, R + .55, 0); g.fill();
-    // Откосы берега (снаружи воды)
-    g.fillStyle = '#6a4528'; this.bandPath(g, -R - .48, -R - .02, 0); g.fill();
-    g.fillStyle = '#5a3820'; this.bandPath(g, R + .02, R + .48, 0); g.fill();
-    g.fillStyle = '#8a5a34'; this.bandPath(g, -R - .48, -R - .18, 0); g.fill();  // светлый верх
-    g.fillStyle = '#3f2814'; this.bandPath(g, R + .18, R + .48, 0); g.fill();    // тёмный низ
-    // Кромка уреза
-    g.strokeStyle = 'rgba(220,180,130,.95)'; g.lineWidth = 2.5;
-    this.bandPath(g, -R - .03, -R, 0); g.stroke();
-    this.bandPath(g, R, R + .03, 0); g.stroke();
-    // Вода строго в русле, без wobble на внешней кромке
-    const bands = [[1, '#0e6a88'], [.84, '#188eac'], [.64, '#2aacc4'], [.40, '#50c6d8'], [.18, '#82dde8']];
-    bands.forEach(([k, col]) => { g.fillStyle = col; this.bandPath(g, -R * k, R * k, k >= 0.95 ? 0 : .03); g.fill(); });
-    // Отмели внутри
-    for (let x = 2; x < W; x += 5 + rnd() * 6) {
-      const s = rnd() < .5 ? -1 : 1, y = TE.riverY(x) + s * (R * 0.48), p = this.toScreen(x, y), w = 28 + rnd() * 32;
-      g.fillStyle = 'rgba(217,183,126,.7)'; g.beginPath(); g.ellipse(p.x, p.y, w, w * .24, Math.atan2(this.TH, this.TW), 0, 7); g.fill();
-      for (let k = 0; k < 3; k++) { g.fillStyle = rnd() < .5 ? '#8d8073' : '#a89b8c'; g.beginPath(); g.ellipse(p.x + (rnd() - .5) * w * .6, p.y + (rnd() - .5) * w * .18, 3 + rnd() * 2.5, 2 + rnd() * 1.2, 0, 0, 7); g.fill(); }
-    }
-    // Пена у берегов (внутри воды)
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 3; this.bandPath(g, -R + .05, -R + .08, 0); g.stroke();
-    g.strokeStyle = 'rgba(220,245,255,.62)'; g.lineWidth = 2.5; this.bandPath(g, R - .08, R - .05, 0); g.stroke();
     g.restore();
     return c;
   }
-  // Кэш реки/берега только по рамке русла (а не всей карты) — дешевле рисовать каждый кадр поверх травы
-  riverCtx() { const R = TE.RIVER_HALF + 0.8; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (const p of this.river) for (const o of [-R, R]) { const q = this.toScreen(p.x, p.y + o); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
-    x0 -= 40; y0 -= 40; x1 += 40; y1 += 40; const c = document.createElement('canvas'); c.width = Math.ceil((x1 - x0) * this.S); c.height = Math.ceil((y1 - y0) * this.S);
-    const g = c.getContext('2d'); g.setTransform(this.S, 0, 0, this.S, -x0 * this.S, -y0 * this.S); c.wx0 = x0; c.wy0 = y0; return [c, g]; }
   // Новая трава (grass2_00…15, плоские ромбы TW×TH + поля 4 px, как спрайты дорог). Индекс варианта — тот же TE.pickGrass / TE.GRASS_SETS.
   useGrassV2() { if (TE.GRASS_V2 === false) return false;
     for (let i = 0; i < 16; i++) { const im = this.imgs['grass2_' + String(i).padStart(2, '0')]; if (!im || !im.naturalWidth) return false; } return true; }
@@ -115,27 +75,11 @@ TE.Renderer = class {
     if (!this.g2keys) this.g2keys = map.tiles.map(t => 'grass2_' + TE.pickGrass(t).slice(6));
     const set = this.grass2Scaled(TW * z * (window.devicePixelRatio || 1)).imgs, dx = 4 * k, dw = im0.naturalWidth * k, dh = im0.naturalHeight * k;
     ctx.save(); this.mapPath(ctx); ctx.clip();
-    for (let i = 0; i < map.tiles.length; i++) { const t = map.tiles[i]; if (t.terrain === TE.TERRAIN.WATER) continue;
+    for (let i = 0; i < map.tiles.length; i++) { const t = map.tiles[i];
       const p = this.toScreen(t.x, t.y); if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
-      if (this.D && this.distAt(t.x, t.y) > this.BAND + 1) continue;
+      if (this.D && this.distAt(t.x, t.y) > this.BAND + 1 && !this.fog.get(t.x, t.y)) continue;
       ctx.drawImage(set[this.g2keys[i]], p.x - TW / 2 - dx, p.y - dx, dw, dh); }
     ctx.restore(); }
-  // ===== Процедурный туман войны =====
-  makePuff(seed) { const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), rnd = TE.makeRng(seed);
-    const blobs = []; for (let i = 0; i < 9; i++) { const a = rnd() * Math.PI * 2, d = rnd() * 55; blobs.push([128 + Math.cos(a) * d * 1.3, 140 + Math.sin(a) * d * .7 - (i > 5 ? 25 : 0), 34 + rnd() * 30]); }
-    blobs.sort((p, q) => p[1] - q[1]);
-    g.filter = 'blur(3px)';
-    for (const [x, y, r] of blobs) {
-      const gr = g.createRadialGradient(x - r * .35, y - r * .45, r * .05, x, y, r);
-      gr.addColorStop(0, 'rgba(250,252,255,1)'); gr.addColorStop(.45, 'rgba(228,235,243,1)'); gr.addColorStop(.8, 'rgba(196,208,222,.95)'); gr.addColorStop(1, 'rgba(180,194,210,0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = r * .18; g.beginPath(); g.arc(x - r * .1, y + r * .05, r * .55, Math.PI * 1.05, Math.PI * 1.75); g.stroke(); }
-    g.filter = 'none'; return c; }
-  makeWisp(seed) { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d'), rnd = TE.makeRng(seed); g.filter = 'blur(6px)';
-    for (let i = 0; i < 14; i++) { const x = 60 + rnd() * 390, y = 64 + (rnd() - .5) * 40, rx = 40 + rnd() * 90, ry = 8 + rnd() * 14;
-      const gr = g.createRadialGradient(x, y, 0, x, y, rx); gr.addColorStop(0, 'rgba(240,245,250,.55)'); gr.addColorStop(1, 'rgba(240,245,250,0)');
-      g.fillStyle = gr; g.save(); g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y); g.beginPath(); g.arc(x, y, rx, 0, 7); g.fill(); g.restore(); }
-    g.filter = 'none'; return c; }
   fogDistance(P) { const { map, fog } = this, W = map.W + P * 2, H = map.H + P * 2, D = new Float32Array(W * H).fill(99), edge = [];
     const own = (x, y) => { const t = map.at(x, y); if (!t) return false; return fog.get(x, y) === 2; };
     for (let y = 0; y < map.H; y++) for (let x = 0; x < map.W; x++) if (own(x, y) && (!own(x + 1, y) || !own(x - 1, y) || !own(x, y + 1) || !own(x, y - 1))) edge.push([x + .5, y + .5]);
@@ -143,31 +87,17 @@ TE.Renderer = class {
       let m = 99; for (const [ex, ey] of edge) { const d = Math.hypot(mx + .5 - ex, my + .5 - ey); if (d < m) m = d; } D[y * W + x] = m; }
     return { D, W, H, P }; }
   buildFog() {
-    if (!this.puffs) { this.puffs = [1, 2, 3, 4, 5].map(s => this.makePuff(s)); this.wisps = [1, 2, 3].map(s => this.makeWisp(s * 7)); }
-    const { D, W, P } = this.fogDistance(12), rnd = TE.makeRng(11), pick = a => a[Math.floor(rnd() * a.length)];
-    const [cBack, gBack] = this.layerCtx(), [cFront, gFront] = this.layerCtx(), [cMist, gMist] = this.layerCtx();
-    const span = this.map.W + P * 2;
-    for (let s = 0; s < span * 2; s++) for (let x = 0; x <= s; x++) { const y = s - x; if (x >= span || y >= span) continue;
-      const d = D[y * W + x]; if (d <= 0.4) continue; const mx = x - P, my = y - P, p = this.toScreen(mx + .5, my + .5);
-      if (d < 2.2) { const gr = gMist.createRadialGradient(p.x, p.y, 0, p.x, p.y, 110), a = Math.min(.24, (d - .4) * .12);
-        gr.addColorStop(0, `rgba(226,233,241,${a})`); gr.addColorStop(1, 'rgba(226,233,241,0)'); gMist.fillStyle = gr; gMist.fillRect(p.x - 110, p.y - 110, 220, 220);
-        if (rnd() < .18) { const w = pick(this.wisps), ww = 280 + rnd() * 220; gMist.globalAlpha = .38; gMist.drawImage(w, p.x - ww / 2, p.y - ww * .12, ww, ww / 4); gMist.globalAlpha = 1; } }
-      if (d >= 1.2 && d < this.BAND + 7) { if (rnd() < (d > 4.5 ? .62 : .42)) continue;
-        const k = Math.min(1, (d - 1.2) / 2.2), sz = 220 + k * 220 + rnd() * 120, g = d > 2.2 && rnd() < .5 ? gBack : gFront;
-        g.globalAlpha = .12 + k * .32; g.drawImage(pick(this.puffs), p.x - sz / 2 + (rnd() - .5) * 50, p.y - sz * .62 + (rnd() - .5) * 30, sz, sz); } }
-    [gBack, gFront].forEach(g => g.globalAlpha = 1);
-    const [cCov, gCov] = this.layerCtx(); const CLEAR_BAND = 1.6;
-    gCov.fillStyle = '#2a323c'; gCov.fillRect(-this.ox, -this.oy, this.cw / this.S, this.chh / this.S);
-    gCov.globalCompositeOperation = 'destination-out';
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    for (let y = 0; y < span; y++) for (let x = 0; x < span; x++) { const d = D[y * W + x]; if (d > CLEAR_BAND) continue;
-      const a = d <= 0.5 ? 1 : Math.max(0, 1 - (d - 0.5) / (CLEAR_BAND - 0.5)), p = this.toScreen(x - P + .5, y - P + .5), R = 105;
-      const gr = gCov.createRadialGradient(p.x, p.y, 0, p.x, p.y, R); gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(.55, `rgba(0,0,0,${a * .75})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      gCov.fillStyle = gr; gCov.fillRect(p.x - R, p.y - R, R * 2, R * 2);
-      if (d <= 1) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } }
-    gCov.globalCompositeOperation = 'source-over';
+    // Keep the original distance field and camera limits independent of the optical contour.
+    const { D, W, H, P } = this.fogDistance(12);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (D[y * W + x] > 1) continue;
+      const p = this.toScreen(x - P + .5, y - P + .5);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+    }
     this.D = { D, W, P }; this.camBounds = { x0, x1, y0, y1 };
-    return { back: cBack, front: cFront, mist: cMist, cover: cCov };
+    return this.env.contours();
   }
   distAt(x, y) { const o = this.D; return o ? o.D[(y + o.P) * o.W + x + o.P] : 0; }
   clampCamera() { const b = this.camBounds; if (!b) return;
@@ -186,8 +116,8 @@ TE.Renderer = class {
     const fadeK = this.prevFog ? Math.min(1, (now - this.fadeT0) / 1800) : 1; if (fadeK >= 1) this.prevFog = null;
 
     this.drawLayer(this.groundLayer);
-    if (this.riverLayer) { const L = this.riverLayer; this.drawGrassV2(); ctx.drawImage(L, L.wx0, L.wy0, L.width / this.S, L.height / this.S); }   // GRASS_V2: трава, затем река/берег
-    this.drawRiverFx(now);
+    if (this.grassV2) this.drawGrassV2();
+    this.env.river(now);
 
     const vx0 = this.cam.x - canvas.width / 2 / z - TW * 2, vx1 = this.cam.x + canvas.width / 2 / z + TW * 2;
     const vy0 = this.cam.y - canvas.height / 2 / z - TH * 5, vy1 = this.cam.y + canvas.height / 2 / z + TH * 3;
@@ -199,15 +129,16 @@ TE.Renderer = class {
     for (let s = 0; s < map.W + map.H - 1; s++) for (let x = Math.max(0, s - map.H + 1); x <= Math.min(s, map.W - 1); x++) {
       const t = map.at(x, s - x);
       if (!TE.isRoadObj(t.obj)) continue;
-      if (this.distAt(t.x, t.y) > this.BAND) continue;
+      if (this.distAt(t.x, t.y) > this.BAND && !fog.get(t.x, t.y)) continue;
       const p = this.toScreen(t.x, t.y);
       if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
       this.drawRoadTile(t, p.x, p.y);
     }
     this.drawWagons(now);
 
-    // 2) Мост через реку (ассет bridge_wood)
-    if (map.bridge && fog.get(map.bridge.x, Math.floor(map.bridge.y0 + 1)) > 0) this.drawBridge(map.bridge, now);
+    // Finish ground visibility before drawing the silhouettes of visible objects.
+    this.env.crossing(map.bridge, now);
+    this.env.drawFog(ctx, now, this.fogLayer, this.prevFog, fadeK);
 
     // 3) Видимые объекты. Точка переднего угла может быть за краем экрана, пока крыша ещё видна.
     this._badges = [];
@@ -264,127 +195,11 @@ TE.Renderer = class {
     this.drawSteamZones(now);
     // 4) Превью постройки под курсором (если выбран режим строительства)
     if (this.ghost) this.drawGhost(this.ghost);
-
-    const t = now / 1000, ease = fadeK * fadeK * (3 - 2 * fadeK);
-    const drawFog = (L, a) => { ctx.globalAlpha = a; this.drawLayer(L.cover);
-      ctx.save(); ctx.translate(Math.sin(t * .11) * 22, Math.cos(t * .07) * 6); this.drawLayer(L.mist); ctx.restore();
-      ctx.save(); ctx.translate(Math.sin(t * .05) * 10, 0); this.drawLayer(L.back); ctx.restore();
-      ctx.save(); ctx.translate(Math.sin(t * .08 + 1) * 16, Math.sin(t * .06) * 4); this.drawLayer(L.front); ctx.restore(); ctx.globalAlpha = 1; };
-    if (this.prevFog) drawFog(this.prevFog, 1 - ease);
-    drawFog(this.fogLayer, ease);
   }
 
-  // Анимированная река: вода клипуется в русло, блики и рябь текут вниз по течению
-  drawRiverFx(now) {
-    const ctx = this.ctx, R = TE.RIVER_HALF, W = this.map.W;
-    ctx.save();
-    // Жёсткий клип по руслу — ничего не выходит на берег
-    this.bandPath(ctx, -R + 0.02, R - 0.02, 0);
-    ctx.clip();
-
-    // Покадровые водные ассеты с дрейфом вниз по течению (кроссфейд)
-    const fFloat = (now / 280) % 4, f0 = Math.floor(fFloat), f1 = (f0 + 1) % 4, blend = fFloat - f0;
-    const im0 = this.imgs['river_' + f0], im1 = this.imgs['river_' + f1];
-    if (im0 && im0.width) {
-      const drift = (now / 2200) % 1;
-      for (let x = 0; x < W; x += 1) {
-        const y = TE.riverY(x);
-        const p = this.toScreen(x + drift * 0.4, y);
-        const w = this.TW * 0.95, h = this.TH * 0.95;
-        ctx.globalAlpha = (1 - blend) * 0.62;
-        ctx.drawImage(im0, p.x - w / 2, p.y - h / 2, w, h);
-        if (im1 && im1.width) {
-          ctx.globalAlpha = blend * 0.62;
-          ctx.drawImage(im1, p.x - w / 2, p.y - h / 2, w, h);
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    // Мягкий шиммер — поперечные световые полосы, плывущие по течению
-    for (let i = 0; i < 10; i++) {
-      const phase = (now / 1600 + i * 0.17) % 1;
-      const x = phase * (W + 2) - 1;
-      const a = this.toScreen(x, TE.riverY(x) - R * 0.72);
-      const b = this.toScreen(x, TE.riverY(x) + R * 0.72);
-      const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-      const pulse = 0.12 + 0.14 * Math.sin(now / 500 + i);
-      g.addColorStop(0, 'rgba(180,240,255,0)');
-      g.addColorStop(0.5, `rgba(210,250,255,${pulse})`);
-      g.addColorStop(1, 'rgba(180,240,255,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      const w1 = this.toScreen(x - 0.35, TE.riverY(x - 0.35) - R * 0.72);
-      const w2 = this.toScreen(x + 0.35, TE.riverY(x + 0.35) - R * 0.72);
-      const w3 = this.toScreen(x + 0.35, TE.riverY(x + 0.35) + R * 0.72);
-      const w4 = this.toScreen(x - 0.35, TE.riverY(x - 0.35) + R * 0.72);
-      ctx.moveTo(w1.x, w1.y); ctx.lineTo(w2.x, w2.y); ctx.lineTo(w3.x, w3.y); ctx.lineTo(w4.x, w4.y); ctx.closePath();
-      ctx.fill();
-    }
-
-    // Струи течения строго внутри русла
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 48; i++) {
-      const h1 = TE.hash2(i, 1, 3), h2 = TE.hash2(i, 2, 3), len = 0.55 + h2 * 1.0;
-      const x = ((h1 * (W + 4) + now / 1100 * (0.55 + h2 * 0.7)) % (W + 4)) - 2;
-      const off = (h2 - 0.5) * R * 1.15;   // было 1.55 — выходило на берег
-      const a = this.toScreen(x, TE.riverY(x) + off), b = this.toScreen(x + len, TE.riverY(x + len) + off);
-      ctx.strokeStyle = `rgba(255,255,255,${0.22 + 0.38 * Math.abs(Math.sin(now / 700 + i))})`;
-      ctx.lineWidth = 1.6 + h1 * 2.0; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    // Рябь / блики
-    for (let i = 0; i < 36; i++) {
-      const h1 = TE.hash2(i, 5, 9), h2 = TE.hash2(i, 6, 9);
-      const x = ((h1 * W) + now / 1400 * 0.8) % W;
-      const p = this.toScreen(x, TE.riverY(x) + (h2 - 0.5) * R * 1.2);
-      const k = Math.max(0, Math.sin(now / 420 + i * 1.7));
-      if (k < 0.25) continue;
-      ctx.fillStyle = `rgba(255,255,255,${k * 0.75})`;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y, 5.5 * k, 2.0 * k, 0, 0, 7); ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  // Анимированный ассет речных порогов rapids_0..2
   drawRapids(cx, cy, t, now) {
-    const ctx = this.ctx, frame = Math.floor(now / 190 + t.x + t.y) % 3;
-    const img = this.imgs['rapids_' + frame];
-    if (img && img.width) {
-      const w = 132, h = img.height * w / img.width;
-      ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-    } else {
-      ctx.fillStyle = 'rgba(255,255,255,.9)';
-      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(cx - 18 + i * 18, cy + Math.sin(now / 200 + i) * 3, 9, 3, 0, 0, 7); ctx.fill(); }
-    }
+    this.env.rapids(cx, cy, t, now);
     this.label(cx, cy - 22, 'Пороги +20%', 14, '#fff', 'rapids');
-  }
-
-  // Деревянный мост с использованием ассета bridge_wood
-  drawBridge(b, now = 0) {
-    const ctx = this.ctx, img = this.imgs.bridge_wood;
-    const mid = this.toScreen(b.x + b.w / 2, (b.y0 + b.y1) / 2);
-    // Анимированная пена у свай моста на воде
-    for (const vy of [b.y0 + 1.5, (b.y0 + b.y1) / 2, b.y1 - 1.5]) {
-      for (const vx of [b.x + 0.25, b.x + b.w - 0.25]) {
-        const q = this.toScreen(vx, vy), pulse = 1 + 0.18 * Math.sin(now / 320 + vx + vy);
-        ctx.fillStyle = 'rgba(235,250,255,.55)';
-        ctx.beginPath(); ctx.ellipse(q.x, q.y + 4, 15 * pulse, 7 * pulse, 0, 0, 7); ctx.fill();
-      }
-    }
-    if (img && img.width) {
-      const w = 420 / 0.68, h = img.height * w / img.width;
-      ctx.drawImage(img, mid.x - w * (212 / 420), mid.y - h * (136 / 270), w, h);
-      return;
-    }
-    // Фоллбэк, если спрайт не загружен
-    const P = (x, y) => this.toScreen(x, y), x0 = b.x + .15, x1 = b.x + b.w - .15, L = 10;
-    const steps = Math.round((b.y1 - b.y0) / .28);
-    for (let i = 0; i < steps; i++) {
-      const ya = b.y0 + i * (b.y1 - b.y0) / steps, yb = ya + (b.y1 - b.y0) / steps * .85;
-      const a = P(x0, ya), c = P(x1, ya), d = P(x1, yb), e = P(x0, yb);
-      ctx.fillStyle = i % 2 ? '#b98352' : '#9c6a3d';
-      ctx.beginPath(); ctx.moveTo(a.x, a.y - L); ctx.lineTo(c.x, c.y - L); ctx.lineTo(d.x, d.y - L); ctx.lineTo(e.x, e.y - L); ctx.closePath(); ctx.fill();
-    }
   }
 
   // Узкоколейка (Эпоха 2, временно кодом до спрайтов rail_00..15): шпалы и две нитки рельсов от центра клетки к соседям-рельсам.
@@ -724,18 +539,10 @@ TE.Renderer = class {
       if (sh) ctx.drawImage(sh, x, y, w, h);
       ctx.drawImage(img, x, y, w, h);
 
-      // Живая анимация Водяной лесопилки: брызги воды у колеса и разлетающиеся опилки
+      // Пена в месте контакта водяного колеса с рекой.
       if (b.type === 'water_mill') {
         const wx = x + w * (fx?.[0] ?? 0.23), wy = y + h * (fx?.[1] ?? 0.595);
-        ctx.save();
-        for (let i = 0; i < 5; i++) {
-          const ph = ((now / 360 + i * 0.2) % 1);
-          const ang = ph * Math.PI * 1.4 - 0.4;
-          const sx = wx + Math.cos(ang) * 18, sy = wy + Math.sin(ang) * 11 + ph * 8;
-          ctx.fillStyle = `rgba(210, 248, 255, ${(1 - ph) * 0.78})`;
-          ctx.beginPath(); ctx.arc(sx, sy, 2.2 + (1 - ph) * 2, 0, 7); ctx.fill();
-        }
-        ctx.restore();
+        this.env.wheel(wx, wy, now);
       }
       // Декоративный штабель брёвен возле погрузочного пункта. У склада не рисуем (t68u, «убери брёвна около склада»):
       // на траве рядом со складом ничего не лежит, брёвна учитываются только в запасе.
@@ -956,7 +763,10 @@ TE.Renderer = class {
     for (const w of list) {
       const p = this.toScreen(w.x, w.y);
       const bx0 = p.x - 56, by0 = p.y - 104, bw = 112, bh = 120;   // кадр рабочего с бревном и тенью (мировые px при зуме 1)
-      const occ = [];
+      if (fog && fog.get(Math.floor(w.x), Math.floor(w.y)) === 0) continue;
+      const occ = [], bridge = this.map.bridge;
+      if (this.env?.rail && w.x >= bridge.x && w.x < bridge.x + bridge.w &&
+          w.y >= Math.floor(bridge.y0) && w.y < Math.ceil(bridge.y1)) occ.push(this.env.rail);
       for (const b of this.map.buildings) {
         if (fog && fog.get && fog.get(b.x + b.w - 1, b.y + b.h - 1) !== 2) continue;   // здание не нарисовано (туман)
         const r = this.buildingSpriteRect(b); if (!r) continue;

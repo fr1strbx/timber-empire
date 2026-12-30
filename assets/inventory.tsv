@@ -222,3 +222,12 @@ repair_depot	1	assets/buildings/repair_depot.png	236455	7b0ef41ffbd0cabf90e9193a
 repair_depot_shadow	1	assets/buildings/shadows/repair_depot_shadow.png	4277	f18d3c39f4330a958f5b41801bff7ed1a2ed3bd66648360626591af6e9c3771c	194	194	RGBA	0	156	render
 water_tower	1	assets/buildings/water_tower.png	347776	72ad61ccbd4e75a7ce55275cce24b7e3fd11170c67790ac7d7081168be075454	548	548	RGBA	0	255	render+main:thumb+windows
 water_tower_shadow	1	assets/buildings/shadows/water_tower_shadow.png	6188	7cfc0c82ecba049b458756f97f03be112e0ccc04ef5e069522a484bbeaa95610	274	274	RGBA	0	156	render
+river_bed	1	assets/terrain/river_bed.png	316970	e94af9c9e359bd6db01b0cb9339d215f6e1a21d8652e97035e67997031fb7b7c	768	352	RGBA	255	255	render
+bank_light	1	assets/terrain/bank_light.png	298314	413cc4c742ff7ce94c9bd97adfae7aac2c165cf9dc420949f4c4c1bfe1b7c3e5	720	204	RGBA	0	255	render
+bank_dark	1	assets/terrain/bank_dark.png	316759	f7016d4bd3980f0a831d9c1751d752fa406f5e84a600852f1b569f3ca4af451f	768	212	RGBA	0	255	render
+river_ripples	1	assets/effects/water/river_ripples.png	59720	3e553a7d2ef4389aaf0fe7f4378fbb9ae92fd3a96a806de720348665c1bb6233	768	296	RGBA	0	255	render
+river_stones	1	assets/terrain/river_stones.png	99253	5446ec6a10f3fe8fbe27f5e95fa0f1a1f8e316e10cccc48ab8f890c749786c7b	448	184	RGBA	0	255	render
+river_wakes	1	assets/effects/water/river_wakes.png	111342	082fecd57026473af410ca2252a3bea922a9495f8dac3ad8c9eb40ba5660ec21	584	224	RGBA	0	253	render
+cloud_banks	1	assets/effects/cloud_banks.png	300654	b04883e246d7e731f429464a5b03417ef53afe707ab5eeeedebe6ca44c33f4a6	800	536	RGBA	0	253	render
+crossing_deck	1	assets/terrain/crossing_deck.png	536658	301b8a5764d2e76857a74d6cb1e9ade6a37eb722f13826d41ce4ad8b3c1927ae	952	578	RGBA	0	255	render
+crossing_rail	1	assets/terrain/crossing_rail.png	121835	d17a2629a241f1a13cd93fd77f4ba8dc4967b94fe56c396bd3c9c0eebf9ebe28	952	578	RGBA	0	255	render

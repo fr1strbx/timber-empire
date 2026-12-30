@@ -1,0 +1,305 @@
+{
+  "base": "6b44dedcadb774f814065ce2d3c3bc55a1549822",
+  "renderer": "js/environment.js",
+  "native": "native.json",
+  "briefs": "prompts.json",
+  "bridge": "bridge-metadata.json",
+  "registration": {
+    "crossing": {
+      "rect": [
+        -280,
+        -180,
+        560,
+        340
+      ],
+      "piles": [
+        [
+          61.9655,
+          71.8744
+        ],
+        [
+          159.2689,
+          22.6513
+        ]
+      ]
+    }
+  },
+  "masters": {
+    "water.png": {
+      "path": "art/environment/masters/water.png",
+      "size": [
+        1774,
+        887
+      ],
+      "mode": "RGB",
+      "alpha": [
+        255,
+        255
+      ],
+      "bytes": 1815497,
+      "sha256": "96e368a7cdaba8cccb3623e7be4874fc33ec8e8ff68da86bcfa8ddd64cc7378c"
+    },
+    "bank_light.png": {
+      "path": "art/environment/masters/bank_light.png",
+      "size": [
+        2172,
+        724
+      ],
+      "mode": "RGB",
+      "alpha": [
+        255,
+        255
+      ],
+      "bytes": 2592529,
+      "sha256": "b1b5a2fc2efd7ed26a04fc6ed9018ef6756e1260283d96c8e3eb08b914b6dde9"
+    },
+    "clouds.png": {
+      "path": "art/environment/masters/clouds.png",
+      "size": [
+        1536,
+        1024
+      ],
+      "mode": "RGBA",
+      "alpha": [
+        0,
+        254
+      ],
+      "bytes": 1631394,
+      "sha256": "891e5144777a9517a65fc5eae388fb7af7ee6c5fb0094579601e581901f16f7d"
+    },
+    "bank_dark.png": {
+      "path": "art/environment/masters/bank_dark.png",
+      "size": [
+        2172,
+        724
+      ],
+      "mode": "RGB",
+      "alpha": [
+        255,
+        255
+      ],
+      "bytes": 2539404,
+      "sha256": "8f17b2cdaf480924108eefae61f4f922ae4aa7b405ba19d2f341efb0e712f963"
+    },
+    "ripples.png": {
+      "path": "art/environment/masters/ripples.png",
+      "size": [
+        2172,
+        724
+      ],
+      "mode": "RGB",
+      "alpha": [
+        255,
+        255
+      ],
+      "bytes": 1725521,
+      "sha256": "9bbf18d0596dd64575715372ab765dd475ed2324c65a33b8bbf12458c2af04ca"
+    },
+    "rocks.png": {
+      "path": "art/environment/masters/rocks.png",
+      "size": [
+        2061,
+        763
+      ],
+      "mode": "RGBA",
+      "alpha": [
+        0,
+        255
+      ],
+      "bytes": 798171,
+      "sha256": "715f67efbf62bdce329b954b2573e4033c27a6e8b2ed179260568924c986ef5f"
+    },
+    "wakes.png": {
+      "path": "art/environment/masters/wakes.png",
+      "size": [
+        2057,
+        765
+      ],
+      "mode": "RGBA",
+      "alpha": [
+        0,
+        253
+      ],
+      "bytes": 1111438,
+      "sha256": "93a15e09ce0a9ab148e5a70fb5272d3ddb71ee1a608e70283e45076117e6f8b7"
+    },
+    "bridge.png": {
+      "path": "art/environment/masters/bridge.png",
+      "size": [
+        1536,
+        1024
+      ],
+      "mode": "RGBA",
+      "alpha": [
+        0,
+        254
+      ],
+      "bytes": 2132203,
+      "sha256": "2be2f48f3997e49f9efad16eb89c903174756896a8686f21c889e5a23da607c8"
+    }
+  },
+  "assets": {
+    "river_bed": {
+      "master": "water.png",
+      "placement": "8.7 cells per repeat. Full 3.8-cell channel. Second pass advects at 0.245 cell/s.",
+      "runtime": {
+        "path": "assets/terrain/river_bed.png",
+        "size": [
+          768,
+          352
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          255,
+          255
+        ],
+        "bytes": 316970,
+        "sha256": "e94af9c9e359bd6db01b0cb9339d215f6e1a21d8652e97035e67997031fb7b7c"
+      }
+    },
+    "bank_light": {
+      "master": "bank_light.png",
+      "placement": "Northern shore, v=.68 on -R, 6.55 cells per period, feathered edges.",
+      "runtime": {
+        "path": "assets/terrain/bank_light.png",
+        "size": [
+          720,
+          204
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          255
+        ],
+        "bytes": 298314,
+        "sha256": "413cc4c742ff7ce94c9bd97adfae7aac2c165cf9dc420949f4c4c1bfe1b7c3e5"
+      }
+    },
+    "bank_dark": {
+      "master": "bank_dark.png",
+      "placement": "Southern shore flipped, v=.32 on +R, 7.4 cells per period.",
+      "runtime": {
+        "path": "assets/terrain/bank_dark.png",
+        "size": [
+          768,
+          212
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          255
+        ],
+        "bytes": 316759,
+        "sha256": "f7016d4bd3980f0a831d9c1751d752fa406f5e84a600852f1b569f3ca4af451f"
+      }
+    },
+    "river_ripples": {
+      "master": "ripples.png",
+      "placement": "Soft luminance alpha, flow +x at 0.79 cell/s in river coordinates.",
+      "runtime": {
+        "path": "assets/effects/water/river_ripples.png",
+        "size": [
+          768,
+          296
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          255
+        ],
+        "bytes": 59720,
+        "sha256": "3e553a7d2ef4389aaf0fe7f4378fbb9ae92fd3a96a806de720348665c1bb6233"
+      }
+    },
+    "river_stones": {
+      "master": "rocks.png",
+      "placement": "2x2, fixed tile index, width 96–119 world px. Anchor (.5,.62).",
+      "runtime": {
+        "path": "assets/terrain/river_stones.png",
+        "size": [
+          448,
+          184
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          255
+        ],
+        "bytes": 99253,
+        "sha256": "5446ec6a10f3fe8fbe27f5e95fa0f1a1f8e316e10cccc48ab8f890c749786c7b"
+      }
+    },
+    "river_wakes": {
+      "master": "wakes.png",
+      "placement": "2x2. Two overlapping downstream passes at stone, pile and mill contacts.",
+      "runtime": {
+        "path": "assets/effects/water/river_wakes.png",
+        "size": [
+          584,
+          224
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          253
+        ],
+        "bytes": 111342,
+        "sha256": "082fecd57026473af410ca2252a3bea922a9495f8dac3ad8c9eb40ba5660ec21"
+      }
+    },
+    "cloud_banks": {
+      "master": "clouds.png",
+      "placement": "2x2. Upper pair for concealment, lower pair for drift. World mask after motion.",
+      "runtime": {
+        "path": "assets/effects/cloud_banks.png",
+        "size": [
+          800,
+          536
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          253
+        ],
+        "bytes": 300654,
+        "sha256": "b04883e246d7e731f429464a5b03417ef53afe707ab5eeeedebe6ca44c33f4a6"
+      }
+    },
+    "crossing_deck": {
+      "master": "bridge.png",
+      "placement": "Complete registered plate. Two approaches sample its boarding.",
+      "runtime": {
+        "path": "assets/terrain/crossing_deck.png",
+        "size": [
+          952,
+          578
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          255
+        ],
+        "bytes": 536658,
+        "sha256": "301b8a5764d2e76857a74d6cb1e9ade6a37eb722f13826d41ce4ad8b3c1927ae"
+      }
+    },
+    "crossing_rail": {
+      "master": "bridge.png",
+      "placement": "Same frame, alpha-only occlusion of workers. Never double-paint.",
+      "runtime": {
+        "path": "assets/terrain/crossing_rail.png",
+        "size": [
+          952,
+          578
+        ],
+        "mode": "RGBA",
+        "alpha": [
+          0,
+          255
+        ],
+        "bytes": 121835,
+        "sha256": "d17a2629a241f1a13cd93fd77f4ba8dc4967b94fe56c396bd3c9c0eebf9ebe28"
+      }
+    }
+  }
+}

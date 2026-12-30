@@ -216,7 +216,16 @@ window.ASSET_DATA = {
   "repair_depot": "assets/buildings/repair_depot.png?v=7b0ef41ffbd0",
   "repair_depot_shadow": "assets/buildings/shadows/repair_depot_shadow.png?v=f18d3c39f433",
   "water_tower": "assets/buildings/water_tower.png?v=72ad61ccbd4e",
-  "water_tower_shadow": "assets/buildings/shadows/water_tower_shadow.png?v=7cfc0c82ecba"
+  "water_tower_shadow": "assets/buildings/shadows/water_tower_shadow.png?v=7cfc0c82ecba",
+  "river_bed": "assets/terrain/river_bed.png?v=e94af9c9e359",
+  "bank_light": "assets/terrain/bank_light.png?v=413cc4c742ff",
+  "bank_dark": "assets/terrain/bank_dark.png?v=f7016d4bd398",
+  "river_ripples": "assets/effects/water/river_ripples.png?v=3e553a7d2ef4",
+  "river_stones": "assets/terrain/river_stones.png?v=5446ec6a10f3",
+  "river_wakes": "assets/effects/water/river_wakes.png?v=082fecd57026",
+  "cloud_banks": "assets/effects/cloud_banks.png?v=b04883e246d7",
+  "crossing_deck": "assets/terrain/crossing_deck.png?v=301b8a5764d2",
+  "crossing_rail": "assets/terrain/crossing_rail.png?v=d17a2629a241"
 };
 window.GRASS_ANCHORS={"grass_00": {"x0": 6, "x1": 249, "y": 72.0, "bottom": 161, "w": 256, "h": 168}, "grass_01": {"x0": 6, "x1": 249, "y": 86.0, "bottom": 175, "w": 256, "h": 182}, "grass_02": {"x0": 6, "x1": 249, "y": 72.5, "bottom": 161, "w": 256, "h": 168}, "grass_03": {"x0": 6, "x1": 249, "y": 71.5, "bottom": 141, "w": 256, "h": 148}, "grass_04": {"x0": 6, "x1": 249, "y": 83.0, "bottom": 175, "w": 256, "h": 182}, "grass_05": {"x0": 6, "x1": 249, "y": 83.5, "bottom": 166, "w": 256, "h": 173}, "grass_06": {"x0": 6, "x1": 250, "y": 90.0, "bottom": 151, "w": 256, "h": 158}, "grass_07": {"x0": 6, "x1": 249, "y": 80.5, "bottom": 163, "w": 256, "h": 170}, "grass_08": {"x0": 6, "x1": 249, "y": 83.5, "bottom": 173, "w": 256, "h": 180}, "grass_09": {"x0": 6, "x1": 249, "y": 70.0, "bottom": 164, "w": 256, "h": 171}, "grass_10": {"x0": 6, "x1": 249, "y": 97.5, "bottom": 185, "w": 256, "h": 192}, "grass_11": {"x0": 6, "x1": 249, "y": 75.5, "bottom": 163, "w": 256, "h": 170}, "grass_12": {"x0": 6, "x1": 249, "y": 83.0, "bottom": 185, "w": 256, "h": 192}, "grass_13": {"x0": 6, "x1": 249, "y": 82.0, "bottom": 171, "w": 256, "h": 178}, "grass_14": {"x0": 6, "x1": 249, "y": 57.0, "bottom": 184, "w": 256, "h": 191}, "grass_15": {"x0": 6, "x1": 249, "y": 80.5, "bottom": 164, "w": 256, "h": 171}};
 window.ART_REGISTRATION = {
@@ -602,5 +611,25 @@ window.ART_REGISTRATION = {
     "ay": 0.951054,
     "scale": 1.465716,
     "shadow": "nursery_lvl1_shadow"
+  }
+};
+window.ENVIRONMENT_ART = {
+  "crossing": {
+    "rect": [
+      -280,
+      -180,
+      560,
+      340
+    ],
+    "piles": [
+      [
+        61.9655,
+        71.8744
+      ],
+      [
+        159.2689,
+        22.6513
+      ]
+    ]
   }
 };
