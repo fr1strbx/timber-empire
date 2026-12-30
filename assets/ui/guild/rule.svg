@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 24" width="320" height="24" fill="#926027">
+ <g id="stem"><path d="M0 12Q85 9.7 148 12Q85 14.3 0 12M139 12Q116 11 111 3Q124 2 139 12M145 12Q138 12 130 4Q141 5 145 12M132 13Q112 13 101 20Q119 21 132 13M146 13Q137 13 129 20Q140 20 146 13"/><circle cx="104" cy="6" r="1.9"/><circle cx="150" cy="12" r="1.8"/></g>
+ <use href="#stem" transform="translate(320) scale(-1 1)"/>
+ <path d="M160 2 166 12 160 22 154 12Z" fill="#9b5428"/><path d="M160 7 163 12 160 17 157 12Z" fill="#f0c67e"/>
+</svg>

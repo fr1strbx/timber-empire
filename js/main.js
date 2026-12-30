@@ -19,7 +19,7 @@
     chainSaw: false,
     _bid: 0,
   });
-  // Статичные подписи из index.html: токены {i:name} -> SVG-иконки
+  // Статичные подписи из index.html: токены {i:name} -> PNG-иконки
   document.querySelectorAll('[data-iconize]').forEach(el => { el.innerHTML = TE.iconize(el.innerHTML); });
   const U = TE.UI;
   const $ = (id) => document.getElementById(id);
@@ -875,10 +875,11 @@
       b.problemBlink = p ? p.blink : null;
       b.problemText = p ? p.text : '';
       b.problemShort = p ? p.short : '';
-      if (isReady(b) && ((b.type === 'carpenter' && benchHold()) || (b.type === 'water_mill' && millHold()))) {
-        b.problemShort = state.guildDebt?.coins ? 'Погашение аванса' : 'Резерв на развитие';
-        b.problemText = state.guildDebt?.coins ? 'Сначала гильдия получит долг из продаж.' :
-          'Брёвна идут на доски или продажу для следующей цели «' + nextMilestone().label + '».';
+      // Карта, карточка и окно цеха показывают одну причину. Код логистики не меняем.
+      if (isReady(b) && (b.type === 'carpenter' || b.type === 'water_mill')) {
+        const wait = workshopWait(b, keep);
+        if (!wait) continue;
+        [b.problemShort, b.problemText] = wait;
         b.problemBlink = 'yellow';
       }
     }
@@ -907,7 +908,7 @@
     const la = lookAhead(w, w.path, w.pathI);
     if (!bridgeFace(w, pathGoalY(w.path), la.dy)) faceAlong(w, la.dx, la.dy, dt);
   }
-  // Питомник простаивает (нет дороги / верстака / плотника): лесничему нечего делать
+  // Лесничему нужен путь от питомника до склада. Верстак в этой цепочке не участвует.
   function nurseryBlocked(b) {
     return !!(b && b.problemCode && !isReady(b));
   }
@@ -2127,7 +2128,7 @@
     fog.recompute();
     if (type === 'steam_mill') retireWaterMills();
     if (!def.isRoad) { rerouteWorkers(); refreshProblems(); }   // B-1: подстраховка — новые пути у идущих рабочих
-    if (!def.isRoad) setBuildMode(null);
+    if (!def.isRoad) { setBuildMode(null); r.siteBurst?.(b, simLast); }
     if (b.nearRapids) showToast(`Построено: ${def.name}`, 'success', '{i:bolt} Пороги дают на 20% больше досок.');
     else if (b.nearStone) showToast(`Построено: ${def.name}`, 'success', '{i:stone} Каменная гряда рядом: +20% камня за бартер!');
     else showToast(`Построено: ${def.name}`, 'success', def.workersBonus ? `+${def.workersBonus} рабочих` : '');
@@ -2272,6 +2273,7 @@
     state.storageUpgraded = true;
     state.storageCap = Math.max(state.storageCap, nx.cap);
     syncBuildingLevels();
+    r.siteBurst?.(stBld, simLast, true);
     showToast(`Склад древесины расширен до ${nx.cap}`, 'success', nx.level === 2 ? 'Запас для мегапроекта готов.' : `Уровень ${nx.level} из ${storageMaxLevel()}.`);
     checkQuest();
     renderUI();
@@ -2367,6 +2369,28 @@
     if (state.guildDebt?.coins > 0) return true;
     const c = nextMilestone()?.cost;
     return !!c?.planks && state.planks >= c.planks && state.coins < c.coins;
+  }
+  function logReserveNote(keep) {
+    if (!keep) return 'Цех берёт по одному бревну со склада.';
+    const purpose = keep > milestoneLogsReserved() ? 'для обмена на камень' : 'для цели «' + nextMilestone().label + '»';
+    return `Резерв ${purpose} — ${keep} брёвен. Цех берёт по одному сверх резерва.`;
+  }
+  function workshopWait(b, keep) {
+    const mill = b.type === 'water_mill';
+    if ((mill ? state.planks : state.beams) >= state.storageCap) {
+      return ['Склад полон', mill ? 'На складе нет места для досок.' : 'На складе нет места для бруса.'];
+    }
+    if (state.guildDebt?.coins > 0) return ['Погашение аванса', 'Сначала гильдия получит долг из продаж.'];
+    if (state.logs < 1) return ['Нет брёвен', 'На складе кончились брёвна. Отправь дровосеков в лес.'];
+    if (state.logs <= keep) return [`Резерв · ${keep} брёвен`, logReserveNote(keep)];
+    if (mill ? millHold() : benchHold()) {
+      const m = nextMilestone();
+      if (!mill && state.planks < m.cost.planks) {
+        return ['Брёвна на доски', `Сначала нужны доски для цели «${m.label}». Пусть лесопилка заготовит их.`];
+      }
+      return ['Нужны монеты', `На цель «${m.label}» нужно ${m.cost.coins} монет. Продай брёвна во вкладке «Торговля и тракт».`];
+    }
+    return null;
   }
   function beamsReserved() {
     const m = nextMilestone();
@@ -4868,7 +4892,7 @@
   window.TE.game.sel = {
     countBuildings, hasBuilding, hasTech, workersFree, workersUsed, BLOCK_TEXT, activeCuttersCount, workshopWorkersUsed, workersFreeForBuilding, staffedCount,
     canDemolish, isReady, isSendAllowed, questGoal: () => { const q = TE.QUESTS[quests.i]; return q && q.goal ? q.goal.type : ''; },
-    logsReserved, beamsReserved, nextMilestone, sellEarn, exportEarn, barterOut, stoneRidgeBonus,
+    logsReserved, logReserveNote, beamsReserved, nextMilestone, sellEarn, exportEarn, barterOut, stoneRidgeBonus,
     canAfford, canCompleteMega, megaItems, questItems, buildCardInfo, countRoadTiles, formatCost, missingText, thumb, artHTML,
     isBuildAllowedByTutorial, isTechAllowedByTutorial, isTradeAllowedByTutorial, selected: () => selected,
     canUpgradeHQ, buildingName, storageLvl, storageMaxLevel, storageNext, contentLock, crewSlots, crewCount, crewArrived,

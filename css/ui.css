@@ -26,7 +26,6 @@ button:disabled { cursor: not-allowed; }
 
 /* Иконки */
 .ico { display: inline-flex; flex: none; width: 15.5px; height: 15.5px; align-items: center; justify-content: center; vertical-align: -4px; }
-.ico svg { width: 100%; height: 100%; display: block; }
 .hint-text .ico, .tip-desc .ico, .tip-help .ico, .bcard-desc .ico, .t-sub .ico, .q-hint .ico { width: 1.15em; height: 1.15em; vertical-align: -0.22em; }
 
 /* Материалы */

@@ -228,19 +228,17 @@ window.TE = window.TE || {};
       { id: 'work', label: 'Производство', icon: 'hammer', render(c) {
         const s = c.s, b = c.b, mill = b.type === 'water_mill';
         const outKey = mill ? 'planks' : 'beams', n = c.sel.countBuildings(b.type);
-        const keep = c.sel.logsReserved(), m = c.sel.nextMilestone();
-        const full = (s[outKey] || 0) >= s.storageCap, noLogs = s.logs - keep < 1;
-        const state = full ? Wg.status(false, `${mill ? 'Доски' : 'Брус'}: склад полон`) : noLogs ? Wg.status(false, keep ? `ждёт брёвен (резерв ${keep})` : 'ждёт брёвен') : Wg.status(true, 'работает');
-        const rec = mill ? Wg.recipe({ logs: 1 }, { planks: 1 }, b.nearRapids ? `2,4 с · у порогов +20% (иногда 2 доски)` : '2,4 с · без бонуса порогов')
-                         : Wg.recipe({ logs: 1 }, { beams: 1 }, '2,4 с');
+        const keep = c.sel.logsReserved(), wait = b.problemShort || (b.problemCode === 'en-route' ? 'Рабочий в пути' : '');
+        const state = Wg.status(!wait, Wg.esc(wait || 'работает'));
+        const cycle = mill ? (b.nearRapids ? '2,4 с · у порогов +20% (иногда 2 доски)' : '2,4 с · без бонуса порогов') : '2,4 с';
+        const rec = Wg.recipe({ logs: 1 }, { [outKey]: 1 }, cycle, wait ? '' : 'is-active');
         return `<div class="w-grid cols-3">
           ${Wg.sec('', Wg.art(c.sel.thumb(c.sel.spriteKey(b)), mill ? 'saw' : 'beams') + Wg.rows([
-            ['Состояние', state], ['Темп всех цехов', `+${n}${mill ? '–' + n * 2 : ''} / 2,4 с`], [`${I(outKey)} На складе`, `${Math.floor(s[outKey])} / ${s.storageCap}`]]), '')}
-          ${Wg.sec('Рецепт', rec + `<div class="w-cycle" style="--cycle:2.4s"><span>Цикл производства</span><i></i></div>`
+            ['Состояние', state], ['При полной загрузке всех цехов', `+${n}${mill ? '–' + n * 2 : ''} / 2,4 с`], [`${I(outKey)} На складе`, `${Math.floor(s[outKey])} / ${s.storageCap}`]]), '')}
+          ${Wg.sec('Рецепт', rec + (wait ? '' : '<div class="w-cycle" style="--cycle:2.4s"><span>Цикл производства</span><i></i></div>')
             + (mill ? Wg.rows([['Бонус порогов', b.nearRapids ? Wg.status(true, '+20% активен') : Wg.status(false, 'нет — ставь у порогов')]]) : ''), '', 'scroll')}
-          ${Wg.sec('Резерв брёвен', (keep ? `<p class="w-text">Цех оставляет <b>${keep}</b> ${I('logs')} под «${m && m.label ? m.label : 'следующую цель'}», чтобы ты не застрял.</p>`
-              : `<p class="w-text">Резерва нет — цех берёт любые брёвна со склада.</p>`)
-            + Wg.note('Резерв считается автоматически по ближайшей цели развития гильдии.'), '', 'logs')}
+          ${Wg.sec('Запас брёвен', Wg.rows([['На складе', Math.floor(s.logs)], ['Резерв', keep]])
+            + Wg.note(Wg.esc(b.problemText || c.sel.logReserveNote(keep))), '', 'logs')}
         </div>`;
       } },
       { id: 'crew', label: 'Рабочие', icon: 'workers', render(c) {
@@ -267,9 +265,9 @@ window.TE = window.TE || {};
         const s = c.s, stumps = c.g.map.tiles.filter(t => t.obj === TE.OBJ.STUMP).length;
         const R = E1().megaProject.reqs.saplingsPlanted;
         return `<div class="w-grid cols-3">
-          ${Wg.sec('', Wg.art(c.sel.thumb(c.sel.spriteKey(c.b)), 'sapling') + Wg.rows([['Лесничих', `${c.sel.countBuildings('nursery')}`], ['Вид питомника', `ур. ${c.b.level || 1} (5 и 10 саженцев)`]]), '')}
+          ${Wg.sec('', Wg.art(c.sel.thumb(c.sel.spriteKey(c.b)), 'sapling') + Wg.rows([['Лесничих на месте', c.sel.crewArrived(c.b)], ['Вид питомника', `ур. ${c.b.level || 1} (5 и 10 саженцев)`]]), '')}
           ${Wg.sec('Посадки', Wg.kpis([Wg.kpi('sapling', s.saplingsPlanted, 'высажено'), Wg.kpi('clock', stumps, 'пней ждут')])
-            + Wg.rows([['Отрастание пня', '6 с вместо 18 с, пока лесничий на месте'], ['Лесничий', 'сажает сам, бонус гаснет, только если снять его']]), '', 'spruce')}
+            + Wg.rows([['Отрастание пня', '6 с вместо 18 с, пока лесничий на месте'], ['Лесничий', Wg.esc(c.b.problemText || 'Сажает сам. Ему нужна дорога до склада, плотник не требуется.')]]), '', 'spruce')}
           ${Wg.sec('Условие эпохи', Wg.bar(s.saplingsPlanted, R, 'Высадить саженцы', { goodWhenFull: true }), '', 'flag')}
         </div>`;
       } },

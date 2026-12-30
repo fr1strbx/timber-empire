@@ -177,7 +177,7 @@ def main():
             require(row['key'] in allowed, 'unexpected new asset ' + row['key'])
         require(source.split('window.GRASS_ANCHORS=')[1].split(';')[0] ==
                 registry.split('window.GRASS_ANCHORS=')[1].split(';')[0], 'anchors')
-        for name in ('js/icons_data.js', 'css/fonts.css', 'js/mapgen.js', 'js/fog.js',
+        for name in ('css/fonts.css', 'js/mapgen.js', 'js/fog.js',
                      'js/rng.js', 'js/ui.js'):
             require(original(name, PREVIOUS) == (ROOT / name).read_bytes(), name)
 
@@ -219,6 +219,9 @@ def main():
         require(sha256((ROOT / path).read_bytes()).hexdigest() == digest, path)
         require(art[Path(name).stem]['thumbnail'] == path, 'thumbnail manifest ' + name)
         paths.add(path)
+    # The independent icon registry is versioned and verified separately.
+    from check_guild_art import verify_icons
+    paths.update(verify_icons())
     require(paths == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'assets').rglob('*.png')},
             'unexpected or missing PNG')
     print(f'OK: {len(rows)} registry PNGs ({total} bytes), {len(urls)} keys, {len(masters)} building/forest masters, 8 environment masters, {len(thumbs)} local thumbnails')
