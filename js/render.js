@@ -13,6 +13,7 @@ TE.Renderer = class {
     this.chh = Math.ceil(((map.W + map.H) * this.TH / 2 + this.DEPTH + this.PAD * 2) * this.S);
     this.ghost = null;
     this.workers = [];
+    this.siteEffects = [];
     this.popups = [];
     this.buildRiverGeometry(); this.env = new TE.Environment(this);
     this.grassV2 = this.useGrassV2(); this.groundLayer = this.buildGround(); this.fogVer = -1;
@@ -202,6 +203,7 @@ TE.Renderer = class {
       if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
       this.drawRoadTile(t, p.x, p.y);
     }
+    if (this.siteEffects.length) this.drawSiteEffects(now);
     this.drawWagons(now);
 
     // Finish ground visibility before drawing the silhouettes of visible objects.
@@ -264,6 +266,101 @@ TE.Renderer = class {
     this.drawSteamZones(now);
     // 4) Превью постройки под курсором (если выбран режим строительства)
     if (this.ghost) this.drawGhost(this.ghost);
+  }
+
+  // One-shot feedback belongs to the renderer, never the building/save.
+  // Use simulation time and the two near edges of the actual ground plan.
+  siteBurst(b, now, upgrade = false) {
+    if (document.hidden || this.fog.get(b.x, b.y) !== 2) return;
+    this.siteMotion ??= window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (this.siteMotion?.matches) return;
+    const { L, B, R } = this.footprint(b.x, b.y, b.w, b.h);
+    if (this.siteEffects.length === 4) this.siteEffects.shift();
+    // Level-one storage is deliberately inset. Its measured centre post
+    // ends 25 world px above B, the two near edges 16 px inside the plan.
+    const inset = this.getBuildingSpriteKey(b) === 'storage_lvl1';
+    this.siteEffects.push({ b, now, upgrade, L, B, R, inset });
+  }
+
+  drawSiteEffects(now) {
+    const { ctx, siteEffects } = this;
+    if (document.hidden || this.siteMotion?.matches) { siteEffects.length = 0; return; }
+    ctx.save();
+    ctx.clip(this.fogLayer.open, 'evenodd');
+    let n = 0;
+    for (const event of siteEffects) {
+      const { b, upgrade, L, B, R } = event, age = now - event.now;
+      if (age < 0 || age >= (upgrade ? 920 : 660) || this.map.at(b.x, b.y)?.building !== b ||
+          this.fog.get(b.x, b.y) !== 2) continue;
+      siteEffects[n++] = event;
+      if (L.x > this.cam.x + this.canvas.width / (2 * this.cam.zoom) + 80 ||
+          R.x < this.cam.x - this.canvas.width / (2 * this.cam.zoom) - 80 ||
+          B.y < this.cam.y - this.canvas.height / (2 * this.cam.zoom) - 60 ||
+          L.y + R.y - B.y > this.cam.y + this.canvas.height / (2 * this.cam.zoom) + 60) continue;
+      // Stagger the highlights from left to right. Dust settles from the centre out.
+      for (let i = 0; i < (upgrade ? 5 : 3); i++) {
+        const t = (age - i * (upgrade ? 100 : 40)) / (upgrade ? 520 : 580);
+        if (t <= 0 || t >= 1) continue;
+        const u = upgrade ? (i - 2) * .33 : i === 0 ? 0 : i === 1 ? -.61 : .64;
+        const corner = u < 0 ? L : R;
+        const x = B.x + (corner.x - B.x) * Math.abs(u);
+        const base = event.inset ? (u ? 16 : 25) : (u ? 4 : 8);
+        const y = B.y + (corner.y - B.y) * Math.abs(u) - base;
+        ctx.save(); ctx.translate(x, y);
+        if (upgrade) this.drawBrassGlint(t, i);
+        else this.drawSettlingDust(t, Math.sign(u), i);
+        ctx.restore();
+      }
+    }
+    siteEffects.length = n;
+    ctx.restore();
+  }
+
+  drawSettlingDust(t, side, i) {
+    const g = this.ctx, drift = t * (2 - t);
+    g.save();
+    g.translate(side * (5 + 18 * drift), 4 + 12 * drift);
+    g.rotate(side * -.38);
+    g.scale(13 + 31 * drift, 6 + 13 * drift);
+    const cloud = g.createRadialGradient(-.12, -.2, 0, 0, 0, 1);
+    cloud.addColorStop(0, '#ffebbb'); cloud.addColorStop(.52, '#f6cf8f9c'); cloud.addColorStop(1, '#d79e5a00');
+    g.globalAlpha = .75 * Math.min(1, t * 8) * (1 - t) ** 1.5;
+    g.fillStyle = cloud; g.fillRect(-1, -1, 2, 2);
+    g.restore();
+    // Two thin shavings tumble along small ballistic arcs into the dust.
+    for (let j = 0; j < 2; j++) {
+      const p = (t - j * .095) / (.68 + .1 * ((i + j) % 2));
+      if (p <= 0 || p >= 1) continue;
+      const dir = j ? 1 : -1;
+      const x = side * (6 + 24 * p) + dir * (4 + 17 * p);
+      const ground = 5 + 29 * p, lift = (57 + 11 * j) * p * (1 - p);
+      g.save(); g.globalAlpha = Math.min(1, p * 6, (1 - p) * 3);
+      g.fillStyle = '#5b391c45'; g.beginPath();
+      g.ellipse(x + lift * .23, ground, 4, 1.5, 0, 0, 2 * Math.PI); g.fill();
+      g.translate(x, ground - lift);
+      g.rotate(dir * (i * 1.7 + p * 5.5)); g.scale(j ? .72 : 1, 1);
+      g.fillStyle = '#915026'; g.beginPath(); g.moveTo(-5, -1); g.lineTo(5, -1);
+      g.lineTo(2, 2.2); g.lineTo(-4, 1.5); g.fill();
+      g.fillStyle = '#ffe1a1'; g.beginPath(); g.moveTo(-5, -1); g.lineTo(4, -2.2);
+      g.lineTo(3, 0); g.lineTo(-3, .6); g.fill();
+      g.restore();
+    }
+  }
+
+  drawBrassGlint(t, i) {
+    const g = this.ctx, shine = Math.sin(Math.PI * t) ** 2;
+    g.translate(0, 15 - 12 * t);
+    const glow = g.createRadialGradient(0, 0, 0, 0, 0, 28);
+    glow.addColorStop(0, '#fff3ba'); glow.addColorStop(.34, '#ffc659ad'); glow.addColorStop(1, '#f5ad3800');
+    g.globalAlpha = .8 * shine; g.fillStyle = glow; g.fillRect(-28, -28, 56, 56);
+    const r = (i % 2 ? 8 : 12) * Math.sqrt(shine);
+    g.rotate((t - .5) * .45);
+    g.globalAlpha = Math.min(1, 2 * shine); g.fillStyle = '#ffefb4';
+    g.beginPath(); g.moveTo(0, -r);
+    g.quadraticCurveTo(1, -1, r * .78, 0); g.quadraticCurveTo(1, 1, 0, r);
+    g.quadraticCurveTo(-1, 1, -r * .78, 0); g.quadraticCurveTo(-1, -1, 0, -r);
+    g.fill();
+    g.fillStyle = '#fffef1'; g.beginPath(); g.arc(0, 0, .23 * r, 0, 2 * Math.PI); g.fill();
   }
 
   drawRapids(cx, cy, t, now) {
@@ -760,7 +857,7 @@ TE.Renderer = class {
     const ctx = this.ctx; ctx.font = `bold ${size}px system-ui`; ctx.textAlign = 'center';
     const img = icon && TE.iconImg ? TE.iconImg(icon) : null;
     if (img && img.complete && img.naturalWidth) {
-      // SVG-иконка слева от текста (вместо эмодзи), текст смещается вправо на половину иконки
+      // Иконка слева от текста (вместо эмодзи), текст смещается вправо на половину иконки
       const isz = Math.round(size * 1.55), gap = 4, tw = ctx.measureText(text).width;
       const left = x - (tw + isz + gap) / 2, top = y - size * 0.4 - isz / 2;
       ctx.fillStyle = 'rgba(30, 20, 12, 0.72)';
@@ -1037,14 +1134,8 @@ TE.Renderer = class {
     }
   }
 
-  // Значок «внутри рабочий» (баг 6): минималистичный SVG-человечек на круглой плашке у фасада здания, при 2+ — число.
-  insideIcon() {
-    if (this._insideIco) return this._insideIco;
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="6.2" r="3.4" fill="#fff6dc"/>'
-      + '<path d="M5.6 21v-4.6c0-3.2 2.9-5.6 6.4-5.6s6.4 2.4 6.4 5.6V21z" fill="#fff6dc"/></svg>';
-    const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-    this._insideIco = im; return im;
-  }
+  // Occupied building badge shares the DOM icon cache.
+  insideIcon() { return TE.iconImg('workerMarker'); }
   drawInsideBadge(b, cx, by) {
     let n = 0; for (const w of this.workers || []) if (w.insideUid === b.uid) n++;
     if (!n) return;

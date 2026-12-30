@@ -14,34 +14,8 @@ TE.Cloud = (function () {
   const RES_KEYS = ['coins', 'logs', 'beams', 'planks', 'stone', 'chips', 'coal', 'iron', 'paper', 'sleepers'];
   const STATUS = { new: 'Новое', in_progress: 'В работе', resolved: 'Решено' };
 
-  // ---- Минималистичные SVG-иконки (обводка currentColor) ----
-  const P = (d, extra) => '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"' + (extra || '') + '>' + d + '</svg>';
-  const SVG = {
-    user: P('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/>'),
-    logout: P('<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/>'),
-    login: P('<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M14 16l4-4-4-4"/><path d="M18 12H8"/>'),
-    cloud: P('<path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.1 4.5 4.5 0 0 0 7 18z"/>'),
-    cloudOk: P('<path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.1 4.5 4.5 0 0 0 7 18z"/><path d="M9.5 13.2l1.8 1.8 3.4-3.4"/>'),
-    cloudSync: P('<path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.1 4.5 4.5 0 0 0 7 18z"/><path d="M12 15.5v-4.5"/><path d="M10 12.8l2-2 2 2"/>'),
-    cloudOff: P('<path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.1 4.5 4.5 0 0 0 7 18z"/><path d="M12 11v2.6"/><path d="M12 15.6v.1"/>'),
-    shield: P('<path d="M12 3l7 3v5.5c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5V6z"/><path d="M9.2 12l2 2 3.6-3.8"/>'),
-    message: P('<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/><path d="M8 9.5h8"/><path d="M8 12.8h5"/>'),
-    clip: P('<path d="M20 11.5l-7.8 7.8a4.6 4.6 0 0 1-6.5-6.5l8.2-8.2a3.1 3.1 0 0 1 4.4 4.4L10.2 17a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/>'),
-    close: P('<path d="M6 6l12 12"/><path d="M18 6L6 18"/>'),
-    refresh: P('<path d="M20 11a8 8 0 0 0-14.3-4.6L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.6L20 16"/><path d="M20 20v-4h-4"/>'),
-    send: P('<path d="M4 12l16-8-6 16-2.6-6.4z"/><path d="M11.4 13.6L20 4"/>'),
-    file: P('<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>'),
-    box: P('<path d="M4 8l8-4 8 4-8 4z"/><path d="M4 8v8l8 4 8-4V8"/><path d="M12 12v8"/>'),
-    inbox: P('<path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h4.5l1.2 2.4h4.6l1.2-2.4H20"/>'),
-    skip: P('<path d="M5 6l7 6-7 6z"/><path d="M13 6l7 6-7 6"/>'),
-    spin: P('<path d="M12 3a9 9 0 1 0 9 9"/>', ' class="cl-spin"'),
-    trash: P('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l.8 12.5h9.4L17.5 7"/><path d="M10 11v5"/><path d="M14 11v5"/>'),
-    chat: P('<path d="M3.5 5h11v7.5h-6L5.5 15v-2.5h-2z"/><path d="M17 9.5h3.5V17H19v2.5L16 17h-5.5v-2.2"/>'),
-    key: P('<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4"/><path d="M16 7l2.5 2.5"/>'),
-    reset: P('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>'),
-    warn: P('<path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4.5"/><path d="M12 17.2v.1"/>'),
-  };
-  const ico = (n) => '<span class="cl-ico">' + SVG[n] + '</span>';
+  // Use the same raster registry as the HUD and canvas.
+  const ico = n => '<span class="cl-ico" aria-hidden="true"><img alt="" draggable="false" src="' + TE.ICON_PNG[n] + '"></span>';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const stopMapEvents = (node) => ['wheel', 'pointerdown', 'mousedown', 'keydown'].forEach(ev => node.addEventListener(ev, e => e.stopPropagation()));
@@ -170,7 +144,7 @@ TE.Cloud = (function () {
   let readyResolve;
   const ready = new Promise(res => { readyResolve = res; });
   let overlay = null;
-  const BOOT_LOGO = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l5 6.5h-2.6L18 14h-3l3.5 4.5h-13L9 14H6l3.6-4.5H7z"/><path d="M12 18.5V21"/></svg>';
+  const BOOT_LOGO = '<img class="crest" alt="" draggable="false" src="' + TE.ICON_PNG.crest + '">';
   function busyCardHTML(text) {
     return '<div id="authBusy" class="cl-boot-card"><span class="cl-boot-logo">' + BOOT_LOGO + '</span><h2 class="cl-boot-title">Timber Empire</h2><span class="cl-boot-sub">Эпоха 1 · Гильдии и Ремесло</span>' +
       '<span id="authBusyText" class="cl-boot-text">' + esc(text) + '</span><span class="cl-boot-bar"></span>' +
@@ -183,12 +157,12 @@ TE.Cloud = (function () {
     if (!overlay) { overlay = el('<div id="authOverlay" class="cl-overlay cl-boot"></div>'); document.body.insertBefore(overlay, document.body.firstChild); }
     const cur = overlay.querySelector('#authBusyText');
     const formHTML = '<form id="authForm" class="cl-auth paper" autocomplete="on" novalidate hidden>' +
-      '<header class="cl-auth-head"><span class="cl-auth-logo">' + BOOT_LOGO + '</span><div><h2>Timber Empire</h2><span>Вход в тестовую сборку</span></div></header>' +
+      '<header class="cl-auth-head"><span class="cl-auth-logo">' + BOOT_LOGO + '</span><div><h2>Timber Empire</h2><span>Эпоха 1 · Гильдии и Ремесло</span></div></header>' +
       '<label class="cl-field"><span>Логин</span><input id="authLogin" name="username" autocomplete="username" spellcheck="false" autocapitalize="off"></label>' +
       '<label class="cl-field"><span>Пароль</span><input id="authPass" name="password" type="password" autocomplete="current-password"></label>' +
       '<div id="authErr" class="cl-err" role="alert"></div>' +
       '<button id="authSubmit" class="btn btn-primary cl-auth-btn" type="submit">' + ico('login') + '<span>Войти</span></button>' +
-      '<p class="cl-auth-note">Прогресс сохраняется в облаке и привязан к аккаунту.</p>' +
+      '<p class="cl-auth-note">Поселение сохраняется в вашем аккаунте.</p>' +
       '</form>';
     overlay.insertAdjacentHTML('afterbegin', formHTML);
     const old = overlay.querySelector('#authBusy');
@@ -885,8 +859,8 @@ TE.Cloud = (function () {
       btn.hidden = !ids.length;
       bd.textContent = unread > 99 ? '99+' : String(unread); bd.hidden = !unread;
       btn.title = unread ? 'Диалог с администратором — новых сообщений: ' + unread : 'Диалог с администратором';
-      const fresh = rows.filter(r => !r.read_by_tester && (!chatKnown || !chatKnown.has(r.id)));
-      if (fresh.length && game && game.showToast && !document.getElementById('chatModal')) game.showToast('Сообщение от администратора', 'info', 'Откройте «Диалог» в панели слева.');
+      const fresh = rows.filter(r => !r.read_by_tester && chatKnown && !chatKnown.has(r.id));
+      if (fresh.length && game && game.showToast && !document.getElementById('chatModal')) game.showToast('Пришёл ответ на обращение', 'info', 'Откройте «Диалог» на панели слева.');
       chatKnown = new Set(rows.map(r => r.id));
     } catch (e) { /* повторим через 15 с */ }
   }

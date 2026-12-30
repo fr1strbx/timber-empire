@@ -34,7 +34,7 @@ carpenter	1	assets/legacy/superseded/carpenter.png	246041	9f8cf4a2c5f0ef723e615b
 storage	1	assets/legacy/superseded/storage.png	80231	fb31433bb49be6ef751d77eaed592c36dc83f95a50c40b15085b0bb8b2dd1d8e	246	253	RGBA	0	255	superseded
 loading	1	assets/legacy/superseded/loading.png	61512	2d7487017a45547e94370952cc2695634fa20c09742830508a16f4dec9373afa	266	199	RGBA	0	255	superseded
 nursery	1	assets/legacy/superseded/nursery.png	59548	64af422a9a9c71055442656b62891fde09e1d19e58b85e2a5a33cb8ae1c437c4	277	182	RGBA	0	255	superseded
-torvald	1	assets/ui/torvald.png	53962	7594d6638388a253e65884c437a00c208748089f9953b62ae5f280cc5ff05c0f	180	188	RGBA	255	255	main:torvaldAvatar
+torvald	1	assets/ui/torvald.png	178747	f3eb6440d678bee7f6e5cd4134acdad0d62c56bef235c725df123b24aac668b6	352	352	RGBA	0	255	main:torvaldAvatar
 woodcutter_0	1	assets/characters/legacy/woodcutter_0.png	50375	18a9ed170f275f51d6524543ec3f71ed4e4ae08b28664200520e56c92e767aef	193	219	RGBA	0	255	render
 woodcutter_1	1	assets/characters/legacy/woodcutter_1.png	51683	7add98940579495e64a3f8a964a133bf19d10937501bb0901c6aa1aacac3cb86	193	219	RGBA	0	255	render
 water_mill	2	assets/buildings/water_mill.png	378505	0b6d2b86bfdcb8235ad41c589624f0f102f8f4024c3e7ff176bcbf61f2263693	512	512	RGBA	0	255	render+main:thumb+windows

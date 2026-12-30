@@ -1,4 +1,4 @@
-// Связка: состояние игры, сценарий обучения с Торвальдом (анимация печатания диалогов по ЛКМ), дровосеки на карте, экономика Эпохи 1.
+// Связка: состояние игры, сценарий обучения с Гордеем (анимация печатания диалогов по ЛКМ), дровосеки на карте, экономика Эпохи 1.
 // Интерфейс — вариант A «Дерево и пергамент» (css/ui.css, js/ui.js, иконки js/icons_data.js).
 (async function () {
   const cfg = TE.CONFIG, canvas = document.getElementById('c');
@@ -14,7 +14,7 @@
     chainSaw: false,
     _bid: 0,
   });
-  // Статичные подписи из index.html: токены {i:name} -> SVG-иконки
+  // Статичные подписи из index.html: токены {i:name} -> PNG-иконки
   document.querySelectorAll('[data-iconize]').forEach(el => { el.innerHTML = TE.iconize(el.innerHTML); });
   const U = TE.UI;
   const $ = (id) => document.getElementById(id);
@@ -84,14 +84,13 @@
     toastTimer = setTimeout(() => { toastEl.classList.remove('is-on'); }, type === 'error' ? 3600 : 3200);
   }
 
-  // ---- Диалоговое окно Торвальда с анимацией печатания (Typewriter), кнопками и переключением по ЛКМ в любом месте экрана ----
+  // ---- Диалоговое окно Гордея с анимацией печатания (Typewriter), кнопками и переключением по ЛКМ в любом месте экрана ----
   const torvaldModal = $('torvaldModal');
   const torvaldAvatar = $('torvaldAvatar');
   const torvaldText = $('torvaldText');
   const torvaldCursor = $('torvaldCursor');
   const torvaldStepTag = $('torvaldStepTag');
   const torvaldSubInfo = $('torvaldSubInfo');
-  const torvaldClickHint = $('torvaldClickHint');
   const tvNext = $('tvNext'), tvSkip = $('tvSkip');
 
   if (window.ASSET_DATA && window.ASSET_DATA.torvald) {
@@ -110,9 +109,6 @@
   };
   function setNextLabel(label) {
     tvNext.innerHTML = `${U.I('chevron_right')}<span class="btn-label">${label}</span>`;
-    // B-29: подсказка из правил текущего шага (на шаге 19 и после обучения покупки и снос открыты)
-    const al = getActiveTutorialAllowed();
-    torvaldClickHint.innerHTML = `${U.I('info')} Игра не останавливается. ` + (al ? 'Окна и «Снять рабочего» доступны. Покупки вне шага и снос закрыты.' : 'Строить, сносить и торговать можно свободно.');
   }
 
   function startTypingCurrentLine() {
@@ -1424,7 +1420,7 @@
   }, { passive: false });
   addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   addEventListener('keydown', e => {
-    // B-37: реплика Торвальда — Enter/пробел листают, Esc закрывает все реплики
+    // B-37: реплика Гордея — Enter/пробел листают, Esc закрывает все реплики
     if (dialogState.open && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); advanceTorvaldDialog(); return; }
       if (e.key === 'Escape') { e.preventDefault(); closeTorvaldDialog(); return; }
@@ -1597,9 +1593,8 @@
     if (t && t.obj === O.BUILDING && fog.get(t.building.x, t.building.y) === 2) { selectBuilding(t.building); return; }
     if (!t) { selectBuilding(null); return; }
     if (fog.get(t.x, t.y) !== 2) { selectBuilding(null); return; }
-    if (t.obj === O.TREE || t.obj === O.RARE_TREE) {
-      showToast('Ручная рубка отключена', 'info', 'Управляющий не рубит лес сам — деревья валят дровосеки. Управляй рабочими через Хижину рабочих.');
-    } else if (t.obj === O.RAPIDS) {
+    if (t.obj === O.TREE || t.obj === O.RARE_TREE) return;
+    if (t.obj === O.RAPIDS) {
       showToast('Пороги +20%', 'info', 'Построй Водяную лесопилку рядом с порогами — она будет пилить доски на 20% быстрее.');
     } else if (t.obj === O.MEGA_RES) {
       showToast('Каменная гряда (+20% Рынку)', 'info', 'В Эпохе 1 нет взрывчатки для каменоломен. Построй Рынок камня рядом с грядой — он будет давать на 20% больше булыжников за бартер!');
@@ -1977,7 +1972,7 @@
     fog.recompute();
     if (type === 'steam_mill') retireWaterMills();
     if (!def.isRoad) { rerouteWorkers(); refreshProblems(); }   // B-1: подстраховка — новые пути у идущих рабочих
-    if (!def.isRoad) setBuildMode(null);
+    if (!def.isRoad) { setBuildMode(null); r.siteBurst?.(b, simLast); }
     if (b.nearRapids) showToast(`Построено: ${def.name}`, 'success', '{i:bolt} Бонус порогов +20% активен!');
     else if (b.nearStone) showToast(`Построено: ${def.name}`, 'success', '{i:stone} Каменная гряда рядом: +20% камня за бартер!');
     else if (def.isRoad) {
@@ -2020,7 +2015,7 @@
 
   // ---- Торговля, улучшение Склада и сдача Мега-проекта ----
   function upgradeStorage() {
-    if (getActiveTutorialAllowed()) { showToast('Улучшение склада — в финале', 'info', 'Торвальд откроет прокачку на последнем шаге эпохи.'); return; }
+    if (getActiveTutorialAllowed()) { showToast('Улучшение склада — в финале', 'info', 'Гордей откроет прокачку на последнем шаге эпохи.'); return; }
     const stBld = map.buildings.find(b => b.type === 'storage');
     if (!stBld) { showToast('Сначала построй Склад древесины', 'error'); return; }
     const nx = storageNext();
@@ -2033,6 +2028,7 @@
     state.storageUpgraded = true;
     state.storageCap = Math.max(state.storageCap, nx.cap);
     syncBuildingLevels();
+    r.siteBurst?.(stBld, simLast, true);
     showToast(`Склад древесины расширен до ${nx.cap}`, 'success', nx.level === 2 ? 'Запас для мегапроекта готов.' : `Уровень ${nx.level} из ${storageMaxLevel()}.`);
     checkQuest();
     renderUI();
@@ -2909,7 +2905,7 @@
       actions = staffBtn + actions;
     }
     if (b.type !== 'forester_hut') {
-      actions += U.btn('Снести', 'btn-danger', canDemolish(b) ? 'data-act="demolish"' : 'disabled title="Снос откроется, когда Торвальд отпустит гильдию"', 'close');
+      actions += U.btn('Снести', 'btn-danger', canDemolish(b) ? 'data-act="demolish"' : 'disabled title="Снос откроется, когда Гордей отпустит гильдию"', 'close');
     }
     if (TE.Windows && TE.Windows.hasFor(b)) actions = U.btn(U.esc(TE.Windows.labelFor(b)), 'btn-gold', 'data-act="open-window" title="Двойной клик по зданию — то же самое"', 'door') + actions;
     const html = `<header class="i-head"><div class="i-art">${def.sprite ? `<img src="${thumb(r.getBuildingSpriteKey ? r.getBuildingSpriteKey(b) : def.sprite)}" alt="">` : U.I('house')}</div>
@@ -4160,7 +4156,7 @@
     suggestCache = { key, tile: best };
     return best;
   }
-  // B-14: стрелка не рисуется поверх реплики Торвальда и поверх окна, если цель не внутри окна
+  // B-14: стрелка не рисуется поверх реплики Гордея и поверх окна, если цель не внутри окна
   let arrowInWindow = false;
   function updateTutorArrow() {
     const el = $('tutorArrow');

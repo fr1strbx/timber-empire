@@ -80,8 +80,8 @@ window.TE = window.TE || {};
         const cur = q ? Wg.sec(`Шаг ${qi + 1} из ${Q.length}: ${step(q.title)}`,
           `<p class="w-text">${TE.iconize(q.hint || '')}</p>
            <ul class="w-checks">${c.sel.questItems(q).map(it => Wg.check(it.cur >= it.max, it.name, Wg.bar(it.cur, it.max, '', { goodWhenFull: true, num: true, unit: it.unit }))).join('')}</ul>
-           <div class="w-actions">${Wg.act('Слово Торвальда', 'btn-secondary btn-sm', 'replay', 'chat', !!q.dialog)}</div>`, 'w-span2', 'flag')
-          : Wg.sec('Обучение пройдено', `<p class="w-text">Все поручения Торвальда выполнены. ${c.s.era >= 2 ? 'Открыта Эпоха 2 — доход ×5.' : 'Осталось сдать Торговый тракт.'}</p>
+           <div class="w-actions">${Wg.act('Слово Гордея', 'btn-secondary btn-sm', 'replay', 'chat', !!q.dialog)}</div>`, 'w-span2', 'flag')
+          : Wg.sec('Обучение пройдено', `<p class="w-text">Все поручения Гордея выполнены. ${c.s.era >= 2 ? 'Открыта Эпоха 2 — доход ×5.' : 'Осталось сдать Торговый тракт.'}</p>
              <div class="w-actions">${Wg.act('К тракту', 'btn-gold btn-sm', 'open', 'door', true, 'data-arg="tract"')}</div>`, 'w-span2', 'crown');
         const list = `<ol class="w-steps">${Q.map((x, i) => `<li class="${i < qi ? 'is-done' : i === qi ? 'is-cur' : ''}"><span class="q-check">${i < qi ? I('check') : ''}</span><span>${i + 1}. ${step(x.title)}</span></li>`).join('')}</ol>`;
         return `<div class="w-grid cols-3">${hqEra2Sec(c)}${cur}${Wg.sec('Журнал поручений', list, '', 'book')}</div>`;
@@ -147,7 +147,6 @@ window.TE = window.TE || {};
             ['Построено хижин', `${c.sel.countBuildings('workers_hut')}`],
             ...(c.s.era >= 2 ? [['Доходных домов (+6)', `${c.sel.countBuildings('tenement')}`]] : []),
             ['Бонус каждой хижины', '+2 рабочих к лимиту'],
-            ['Ручная рубка', 'отключена (рубит артель)'],
           ]), '')}
           ${Wg.sec('Состояние артели',
             Wg.kpis([
@@ -169,7 +168,7 @@ window.TE = window.TE || {};
                ${Wg.act('Отправить работать', 'btn-primary', 'send-work', 'axe', canWork)}
                ${Wg.act('Отправить отдыхать', 'btn-secondary', 'send-rest', 'home', canRest)}
              </div>
-             ${!sendOk ? Wg.note('Сначала дострой учебную дорогу до моста. Торвальд сам покажет, когда отправлять артель.') : ''}
+             ${!sendOk ? Wg.note('Сначала дострой учебную дорогу до моста. Гордей сам покажет, когда отправлять артель.') : ''}
              ${sendOk && !canWork ? Wg.note('Все рабочие уже отправлены на работу. Построй ещё одну Хижину рабочих (+2 чел.) или отправь кого-то отдыхать.') : ''}
              ${!canRest ? Wg.note('На делянках сейчас нет дровосеков — все свободны и отдыхают в хижине.') : ''}`,
             'w-span3 is-target-sec', 'axe')}

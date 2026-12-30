@@ -1,0 +1,365 @@
+{
+  "style": "Illustrate an EXACTLY FOUR BY FOUR square inventory sprite atlas, original finely hand painted raster art for Timber Empire, PC medieval forest economics game. 2048 by 2048 if supported. TRANSPARENT RGBA, every icon is an isolated separate cutout, no backdrop, no cast shadow outside cutout, NO common tile or button or frame behind objects, no grid lines. Precisely 16 objects, one per cell on strict REGULAR 4 columns x 4 rows, centered at 12.5%,37.5%,62.5%,87.5% both axes. Every cell is identical square. Keep EACH object comfortably within middle 78% of its cell, wide clear identical gutters, never overlap, no crop. Richly dimensional painted miniatures with a consistent warm material palette, guild craftsmanship, dark umber silhouette edges, decisive soft daylight highlights from top LEFT and rich ambient occlusion. Hand-tooled burnished honey brass, rich walnut, pine green enamel, oiled iron, fine painterly texture, readable chunky clean silhouettes and simple negative space designed to read beautifully at 22px. NOT flat vector symbols, NOT photorealism. No letters/numerals except explicit required symbols, no captions, no stray dots. Facing viewer. Follow exact object order, left to right:\n",
+  "pages": [
+    [
+      [
+        "coins",
+        "two overlapping minted GOLD coins, embossed leaf"
+      ],
+      [
+        "logs",
+        "bundle of three round bark logs, three cut ends facing viewer"
+      ],
+      [
+        "beams",
+        "two heavy square-section hewn heartwood beams, distinct square ends"
+      ],
+      [
+        "planks",
+        "three stacked thin pale sawn boards"
+      ]
+    ],
+    [
+      [
+        "stone",
+        "pile of three rough grey granite rocks"
+      ],
+      [
+        "chips",
+        "loose small pile of honey golden wood chips"
+      ],
+      [
+        "coal",
+        "rough black shiny lumps of coal"
+      ],
+      [
+        "iron",
+        "two silver iron ingots"
+      ]
+    ],
+    [
+      [
+        "paper",
+        "small sheaf of ivory paper tied in twine"
+      ],
+      [
+        "sleepers",
+        "railway track segment over wooden cross ties"
+      ],
+      [
+        "steam",
+        "copper steam boiler with puff of white steam"
+      ],
+      [
+        "workers",
+        "busts of two lumberjacks wearing green and ochre work caps"
+      ]
+    ],
+    [
+      [
+        "sapling",
+        "green sprout with two large emerald leaves in a soil clump"
+      ],
+      [
+        "wheel",
+        "wooden water wheel seen front-on with brass hub"
+      ],
+      [
+        "storage",
+        "large iron-bound wooden shipping crate"
+      ],
+      [
+        "hammer",
+        "steel construction hammer timber handle diagonal"
+      ]
+    ],
+    [
+      [
+        "book",
+        "open medieval book, emerald cover and cream paper"
+      ],
+      [
+        "scales",
+        "balanced twin brass pan scales"
+      ],
+      [
+        "flag",
+        "red pennant on short pole"
+      ],
+      [
+        "scroll",
+        "unfurled parchment scroll, red seal"
+      ]
+    ],
+    [
+      [
+        "axe",
+        "silver lumber axe, wooden haft"
+      ],
+      [
+        "saw",
+        "steel hand saw, wooden grip"
+      ],
+      [
+        "shovel",
+        "iron spade, ash handle"
+      ],
+      [
+        "wagon",
+        "wooden log cart with wagon wheels"
+      ]
+    ],
+    [
+      [
+        "road",
+        "small patch of brown dirt path between grassy edges in isometric view"
+      ],
+      [
+        "paving",
+        "isometric patch of grey paved cobblestone road"
+      ],
+      [
+        "house",
+        "small timber workers cabin with gabled roof"
+      ],
+      [
+        "spruce",
+        "single lush evergreen fir tree"
+      ]
+    ],
+    [
+      [
+        "rapids",
+        "teal waves splashing over two gray rocks"
+      ],
+      [
+        "gem",
+        "large faceted emerald jewel"
+      ],
+      [
+        "market",
+        "small market stall, red and ivory striped canvas awning"
+      ],
+      [
+        "crown",
+        "royal golden crown with a red jewel"
+      ]
+    ],
+    [
+      [
+        "close",
+        "bold lacquered red X crossed wooden bars with brass rim"
+      ],
+      [
+        "check",
+        "thick bright green tick check mark with gold trim"
+      ],
+      [
+        "plus",
+        "golden metal equal-armed PLUS sign +"
+      ],
+      [
+        "minus",
+        "large horizontal golden MINUS sign -"
+      ]
+    ],
+    [
+      [
+        "chevron_down",
+        "bold DOWN pointing V shaped chevron carved in brass. No shaft"
+      ],
+      [
+        "chevron_up",
+        "bold UP pointing chevron carved in brass. No shaft"
+      ],
+      [
+        "chevron_right",
+        "bold RIGHT pointing chevron > carved in brass. No shaft"
+      ],
+      [
+        "skip",
+        "two fast-forward RIGHT-pointing brass triangles side by side"
+      ]
+    ],
+    [
+      [
+        "warning",
+        "ochre yellow warning triangle with dark exclamation mark"
+      ],
+      [
+        "info",
+        "blue enamel circle brass framed with a large ivory lowercase i"
+      ],
+      [
+        "lock",
+        "heavy closed brass padlock, iron shackle"
+      ],
+      [
+        "star",
+        "gold five-point reward star"
+      ]
+    ],
+    [
+      [
+        "arrow_up",
+        "bold green straight arrow pointing UP with long shaft and gold edging"
+      ],
+      [
+        "move",
+        "brass four-direction move cross with four arrowheads"
+      ],
+      [
+        "bolt",
+        "gold lightning bolt"
+      ],
+      [
+        "expand",
+        "two brass diagonal arrows pointing outward to top right and bottom left"
+      ]
+    ],
+    [
+      [
+        "home",
+        "wooden lodge with forest green roof and chimney"
+      ],
+      [
+        "door",
+        "open round topped wooden door with iron hinges"
+      ],
+      [
+        "user",
+        "bust of one bearded guildmaster in green felt cap"
+      ],
+      [
+        "shield",
+        "blue enameled heater shield with iron rim"
+      ]
+    ],
+    [
+      [
+        "login",
+        "green arrow pointing RIGHT into a doorway on the right"
+      ],
+      [
+        "logout",
+        "red arrow pointing RIGHT out of a doorway on the left"
+      ],
+      [
+        "key",
+        "gold antique iron key diagonal"
+      ],
+      [
+        "trash",
+        "wooden waste bin with hinged lid, iron bands"
+      ]
+    ],
+    [
+      [
+        "cloud",
+        "a plump blue white cloud"
+      ],
+      [
+        "cloudOk",
+        "plump blue white cloud with large green checkmark on front"
+      ],
+      [
+        "cloudSync",
+        "plump blue white cloud with gold circular arrows on front"
+      ],
+      [
+        "cloudOff",
+        "plump blue white cloud with big red X on front"
+      ]
+    ],
+    [
+      [
+        "refresh",
+        "two green chasing circular arrows with brass trim"
+      ],
+      [
+        "spin",
+        "one brass almost full circular arrow pointing clockwise"
+      ],
+      [
+        "reset",
+        "one red broad circular arrow pointing anticlockwise"
+      ],
+      [
+        "clock",
+        "round ivory dial pocket watch with brass rim and two black hands"
+      ]
+    ],
+    [
+      [
+        "message",
+        "closed cream envelope sealed with red wax"
+      ],
+      [
+        "chat",
+        "two overlapping ivory speech bubbles with three ink dots"
+      ],
+      [
+        "send",
+        "ivory folded paper airplane angled up and right, wax seal"
+      ],
+      [
+        "clip",
+        "thick brass paper clip diagonal"
+      ]
+    ],
+    [
+      [
+        "file",
+        "cream document with folded corner, few ink lines"
+      ],
+      [
+        "box",
+        "a tied parcel package of ochre paper and string"
+      ],
+      [
+        "inbox",
+        "wooden in-tray with upright sealed envelope"
+      ],
+      [
+        "chart",
+        "three green and gold rising bar chart columns"
+      ]
+    ],
+    [
+      [
+        "mouse",
+        "carved oak computer mouse, brass scroll wheel"
+      ],
+      [
+        "kbd",
+        "compact wooden keyboard, brass unmarked keycaps"
+      ],
+      [
+        "target",
+        "red-white archery target with arrow in bullseye"
+      ],
+      [
+        "workerMarker",
+        "one bearded smiling woodsman bust ochre cap green collar"
+      ]
+    ],
+    [
+      [
+        "crest",
+        "guild badge. SINGLE golden pine tree relief on forest green shield with brass oak leaves and axes on sides"
+      ],
+      [
+        "medal",
+        "round brass laurel medal red ribbon"
+      ],
+      [
+        "ribbon",
+        "red wax seal with two short ribbons"
+      ],
+      [
+        "compass",
+        "bronze navigation compass with red needle"
+      ]
+    ]
+  ]
+}

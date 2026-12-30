@@ -1,0 +1,981 @@
+{
+  "sheets": [
+    {
+      "source": "art/guild/icons/sheet-1.png",
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "2b4db5ec00413e24076e29a2811141f4d1cf03428b0fd040ce049e1fee05286d",
+      "icons": {
+        "coins": {
+          "crop": [
+            14,
+            42,
+            286,
+            272
+          ],
+          "size": 72,
+          "sha256": "fa2cdba44180f61de702e5ddcd4910dd7af77b1f520491cc35b6b7670e7c4586",
+          "url": "assets/ui/icons/coins.png",
+          "bytes": 4845
+        },
+        "logs": {
+          "crop": [
+            325,
+            30,
+            287,
+            285
+          ],
+          "size": 72,
+          "sha256": "5f012a856fb44da725fabd5b1bc7bf0af5bf6355e600f0bd564776b64bd98595",
+          "url": "assets/ui/icons/logs.png",
+          "bytes": 4728
+        },
+        "beams": {
+          "crop": [
+            641,
+            27,
+            279,
+            289
+          ],
+          "size": 72,
+          "sha256": "a16085cfa1be751a7cd9ff9417427a0a7497aaf12f7d833c5ca0b5699a7d556b",
+          "url": "assets/ui/icons/beams.png",
+          "bytes": 4876
+        },
+        "planks": {
+          "crop": [
+            953,
+            61,
+            286,
+            248
+          ],
+          "size": 72,
+          "sha256": "8f527f9ef1c2ad932fec6b794793289a6ff9693393d614070d089d518c0fc3a4",
+          "url": "assets/ui/icons/planks.png",
+          "bytes": 4539
+        },
+        "stone": {
+          "crop": [
+            11,
+            348,
+            286,
+            260
+          ],
+          "size": 72,
+          "sha256": "c6450078663e1899f7b3c3db4c74be32b536618b8776b91a94c3707edfb08af9",
+          "url": "assets/ui/icons/stone.png",
+          "bytes": 4566
+        },
+        "chips": {
+          "crop": [
+            320,
+            367,
+            297,
+            229
+          ],
+          "size": 72,
+          "sha256": "e679eb455286235e2f3e96c67cb72882f472b9165eb61adf0ab60872d6ea7c74",
+          "url": "assets/ui/icons/chips.png",
+          "bytes": 4087
+        },
+        "coal": {
+          "crop": [
+            634,
+            352,
+            296,
+            255
+          ],
+          "size": 72,
+          "sha256": "a8181c3d58fca7586784f5dbb9c20d8853725f5bf3e03da18bd78fa8f2bc3cce",
+          "url": "assets/ui/icons/coal.png",
+          "bytes": 4181
+        },
+        "iron": {
+          "crop": [
+            950,
+            356,
+            295,
+            254
+          ],
+          "size": 72,
+          "sha256": "bf421e64eaa37d253b60998667aa9ba7c6f769abb459b41af6eb6cf3db40ca71",
+          "url": "assets/ui/icons/iron.png",
+          "bytes": 4181
+        },
+        "paper": {
+          "crop": [
+            15,
+            651,
+            286,
+            271
+          ],
+          "size": 72,
+          "sha256": "46b6c74eea64eb9350c94931a02fd7fee4af14aef57b09329eee8d9549b0d7fc",
+          "url": "assets/ui/icons/paper.png",
+          "bytes": 4461
+        },
+        "sleepers": {
+          "crop": [
+            311,
+            660,
+            315,
+            251
+          ],
+          "size": 72,
+          "sha256": "c9c82acb625cb5e214f3bbcf14b08f42af567320fdb97158e8c899180ebf1a8f",
+          "url": "assets/ui/icons/sleepers.png",
+          "bytes": 4196
+        },
+        "steam": {
+          "crop": [
+            638,
+            629,
+            285,
+            297
+          ],
+          "size": 72,
+          "sha256": "b643f9459053e9b2c8d57e0e6cdb7812d0a4a8f35644991d2a76c11aaaecff1e",
+          "url": "assets/ui/icons/steam.png",
+          "bytes": 4534
+        },
+        "workers": {
+          "crop": [
+            942,
+            648,
+            303,
+            266
+          ],
+          "size": 96,
+          "sha256": "fc5a22de9a2a11460f68c258046c1f9488ae2750c298f22e5255f75385c89e15",
+          "url": "assets/ui/icons/workers.png",
+          "bytes": 7455
+        },
+        "sapling": {
+          "crop": [
+            15,
+            970,
+            282,
+            265
+          ],
+          "size": 72,
+          "sha256": "c2e9e5249067e8ee01c1aa327bfe86c378405b97a3ce9aaac9749a500682c028",
+          "url": "assets/ui/icons/sapling.png",
+          "bytes": 4113
+        },
+        "wheel": {
+          "crop": [
+            320,
+            946,
+            295,
+            297
+          ],
+          "size": 72,
+          "sha256": "d3f05cb1d234b588f07e506e9253b8a5980d5ce5216ccd5670c17a9d219df567",
+          "url": "assets/ui/icons/wheel.png",
+          "bytes": 4932
+        },
+        "storage": {
+          "crop": [
+            637,
+            956,
+            286,
+            280
+          ],
+          "size": 72,
+          "sha256": "b114275ab15d403983d6e54e274558e5d309432dfba93c53486ced13d132268b",
+          "url": "assets/ui/icons/storage.png",
+          "bytes": 5357
+        },
+        "hammer": {
+          "crop": [
+            950,
+            949,
+            279,
+            293
+          ],
+          "size": 72,
+          "sha256": "37fdcdcd1fe2a0ead48da6bfd9dad0cf9778c9a4259542205ced12873ae04151",
+          "url": "assets/ui/icons/hammer.png",
+          "bytes": 3147
+        }
+      }
+    },
+    {
+      "source": "art/guild/icons/sheet-2.png",
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "da7b5f13cbfe3386d8555bef5ec20bc999b3de16444aa18ee8387aae08a99c96",
+      "icons": {
+        "book": {
+          "crop": [
+            15,
+            65,
+            287,
+            224
+          ],
+          "size": 72,
+          "sha256": "85b51a05580920dd2c36be1e9049cc415b75f88d4ca38f2e8367fecda96060a3",
+          "url": "assets/ui/icons/book.png",
+          "bytes": 4165
+        },
+        "scales": {
+          "crop": [
+            328,
+            22,
+            284,
+            272
+          ],
+          "size": 72,
+          "sha256": "d56925fe86e63c50bc90a819c26acb68992a55683c1f474344b963f7e11adb41",
+          "url": "assets/ui/icons/scales.png",
+          "bytes": 3999
+        },
+        "flag": {
+          "crop": [
+            678,
+            13,
+            247,
+            287
+          ],
+          "size": 72,
+          "sha256": "b470cca22b51f8c05987c7afc748e380229bf028b0d89a494c3bebd3821274c4",
+          "url": "assets/ui/icons/flag.png",
+          "bytes": 3325
+        },
+        "scroll": {
+          "crop": [
+            964,
+            27,
+            271,
+            276
+          ],
+          "size": 72,
+          "sha256": "2cc6c59cd3f7361154b49e514045183fd598ffda105c50effd586fa8abb37e5b",
+          "url": "assets/ui/icons/scroll.png",
+          "bytes": 5080
+        },
+        "axe": {
+          "crop": [
+            72,
+            328,
+            178,
+            291
+          ],
+          "size": 96,
+          "sha256": "b16a1f85945369b1ab82b211804a8846c2a43592e194e351e43d2068777e5a14",
+          "url": "assets/ui/icons/axe.png",
+          "bytes": 4388
+        },
+        "saw": {
+          "crop": [
+            327,
+            343,
+            292,
+            260
+          ],
+          "size": 72,
+          "sha256": "c19da23a0f1271304b011572a2eadaa6e3f9b09827a4c9d894c4065d373201d8",
+          "url": "assets/ui/icons/saw.png",
+          "bytes": 3181
+        },
+        "shovel": {
+          "crop": [
+            718,
+            325,
+            131,
+            297
+          ],
+          "size": 72,
+          "sha256": "bc68c60665f82adfd30f0ac387829e53819cc8580c2256c4ad0804e72ba73ce6",
+          "url": "assets/ui/icons/shovel.png",
+          "bytes": 2671
+        },
+        "wagon": {
+          "crop": [
+            950,
+            360,
+            298,
+            250
+          ],
+          "size": 72,
+          "sha256": "58ad18d0a080b294d3a8fc834b4cbe2763fc554da7b7bb83b80ec1bf5146a29c",
+          "url": "assets/ui/icons/wagon.png",
+          "bytes": 4581
+        },
+        "road": {
+          "crop": [
+            9,
+            669,
+            295,
+            238
+          ],
+          "size": 96,
+          "sha256": "1d1edd49923380a4440c9f264950a18be8cc86d6ac8c8076a0c75c85d7ead99f",
+          "url": "assets/ui/icons/road.png",
+          "bytes": 5883
+        },
+        "paving": {
+          "crop": [
+            322,
+            669,
+            295,
+            238
+          ],
+          "size": 96,
+          "sha256": "e98560154921b5f6530296cfb652667d825351d584c2ee2dfa345cfbf8de4f4c",
+          "url": "assets/ui/icons/paving.png",
+          "bytes": 6009
+        },
+        "house": {
+          "crop": [
+            632,
+            650,
+            306,
+            268
+          ],
+          "size": 96,
+          "sha256": "983f7a9fb9c85a447333fd5e6e2db01e6de8142aa39d210cdb232b0b37e1be15",
+          "url": "assets/ui/icons/house.png",
+          "bytes": 7079
+        },
+        "spruce": {
+          "crop": [
+            979,
+            633,
+            244,
+            294
+          ],
+          "size": 96,
+          "sha256": "198dad692e7e15ceb6d5c250c74eb267149c4c456e1a0eedd4ceda6c1d0b5264",
+          "url": "assets/ui/icons/spruce.png",
+          "bytes": 5691
+        },
+        "rapids": {
+          "crop": [
+            8,
+            975,
+            296,
+            241
+          ],
+          "size": 72,
+          "sha256": "86340bde0d82ba869ebb5833de009e268d2fa69e08780bd08015bae5ddc4c85f",
+          "url": "assets/ui/icons/rapids.png",
+          "bytes": 4235
+        },
+        "gem": {
+          "crop": [
+            366,
+            971,
+            209,
+            251
+          ],
+          "size": 72,
+          "sha256": "b8cb4638945f2b63274f008c507851053dd42def6b098f25c56faf8bc014e70b",
+          "url": "assets/ui/icons/gem.png",
+          "bytes": 4647
+        },
+        "market": {
+          "crop": [
+            644,
+            964,
+            276,
+            263
+          ],
+          "size": 96,
+          "sha256": "bcca4b7e0043933950420c4c180c2fac3135fb24df7e9f7ac6d825192045c95f",
+          "url": "assets/ui/icons/market.png",
+          "bytes": 7872
+        },
+        "crown": {
+          "crop": [
+            951,
+            960,
+            292,
+            260
+          ],
+          "size": 96,
+          "sha256": "42072edf175522a447ecc860c44ab968638fab849aaee140156f539f923b387c",
+          "url": "assets/ui/icons/crown.png",
+          "bytes": 6506
+        }
+      }
+    },
+    {
+      "source": "art/guild/icons/sheet-3.png",
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "794cbe0ece808a7f8142131216ac96449554f4e964bcda3c7b508249069e9d0d",
+      "icons": {
+        "close": {
+          "crop": [
+            48,
+            41,
+            253,
+            264
+          ],
+          "size": 72,
+          "sha256": "961b8236ee6887b0edf561a4e6316d344068db22405e0a5f2c5e05ebfa7e0307",
+          "url": "assets/ui/icons/close.png",
+          "bytes": 4419
+        },
+        "check": {
+          "crop": [
+            341,
+            52,
+            270,
+            247
+          ],
+          "size": 72,
+          "sha256": "3f6fedf7e864a2158957915e54e4c4a1f91fcf6942dd4e06a507acf17f13f2ec",
+          "url": "assets/ui/icons/check.png",
+          "bytes": 3432
+        },
+        "plus": {
+          "crop": [
+            659,
+            42,
+            250,
+            254
+          ],
+          "size": 72,
+          "sha256": "3de712677a803c4c1ec61d5b2af69ab9ad9e3e4ef087aa8ea35a751b8d919ecc",
+          "url": "assets/ui/icons/plus.png",
+          "bytes": 4031
+        },
+        "minus": {
+          "crop": [
+            959,
+            125,
+            260,
+            94
+          ],
+          "size": 72,
+          "sha256": "ed7d86d07c8415c5ac9830a5511fea08adb0bb91b80719fbd3f29f77648dfd60",
+          "url": "assets/ui/icons/minus.png",
+          "bytes": 2793
+        },
+        "chevron_down": {
+          "crop": [
+            45,
+            375,
+            252,
+            206
+          ],
+          "size": 72,
+          "sha256": "dee34fd0762d61e6c5f2a94702a7ea12e460314987aac611bfc368fa13ae27ad",
+          "url": "assets/ui/icons/chevron_down.png",
+          "bytes": 3494
+        },
+        "chevron_up": {
+          "crop": [
+            350,
+            370,
+            247,
+            204
+          ],
+          "size": 72,
+          "sha256": "0ab5e475c9966038519ccfad7d47bc8ad5bcbedcf3024ce8148e582c0f40693a",
+          "url": "assets/ui/icons/chevron_up.png",
+          "bytes": 3606
+        },
+        "chevron_right": {
+          "crop": [
+            698,
+            352,
+            190,
+            243
+          ],
+          "size": 72,
+          "sha256": "dc984b54260d4c151a44ad63b4395378fcffe284b0a119b50ab030b9d7ada0df",
+          "url": "assets/ui/icons/chevron_right.png",
+          "bytes": 3602
+        },
+        "skip": {
+          "crop": [
+            958,
+            368,
+            259,
+            210
+          ],
+          "size": 72,
+          "sha256": "48599db9552890ed191b71164768d3a13abff747ab0aac43e4ab212006b2a50a",
+          "url": "assets/ui/icons/skip.png",
+          "bytes": 3825
+        },
+        "warning": {
+          "crop": [
+            31,
+            654,
+            278,
+            252
+          ],
+          "size": 72,
+          "sha256": "5ff498c403ec0b81f6da1bdd074cc21f27d1ab59db5741bc03e8328802335e1e",
+          "url": "assets/ui/icons/warning.png",
+          "bytes": 4007
+        },
+        "info": {
+          "crop": [
+            338,
+            644,
+            268,
+            273
+          ],
+          "size": 72,
+          "sha256": "32a3fedcfe9e99c690df975a6e31dc2e5a18e3f5ed88adad95749fb66e72d39a",
+          "url": "assets/ui/icons/info.png",
+          "bytes": 4917
+        },
+        "lock": {
+          "crop": [
+            664,
+            639,
+            229,
+            276
+          ],
+          "size": 96,
+          "sha256": "cd64abef42202d4e422bdc7fb836e80a400b1faf7a8be7dbe7744c18502717fd",
+          "url": "assets/ui/icons/lock.png",
+          "bytes": 6758
+        },
+        "star": {
+          "crop": [
+            952,
+            650,
+            272,
+            261
+          ],
+          "size": 72,
+          "sha256": "89ee3f67697acf7bc63962ac0cc03524f8aa277e0360cbb50cf85a51f019dbfd",
+          "url": "assets/ui/icons/star.png",
+          "bytes": 3927
+        },
+        "arrow_up": {
+          "crop": [
+            80,
+            953,
+            180,
+            267
+          ],
+          "size": 72,
+          "sha256": "8e3ec63db9d610b6cdd484ad849b50c35241cac8244a546422fe7184393e6e25",
+          "url": "assets/ui/icons/arrow_up.png",
+          "bytes": 2989
+        },
+        "move": {
+          "crop": [
+            334,
+            953,
+            275,
+            273
+          ],
+          "size": 72,
+          "sha256": "0ec595d654657271b2806a97d0180afb78ff93cf60496e3052fdda93138b51b6",
+          "url": "assets/ui/icons/move.png",
+          "bytes": 3670
+        },
+        "bolt": {
+          "crop": [
+            684,
+            958,
+            198,
+            268
+          ],
+          "size": 72,
+          "sha256": "4edea39a69955f5db18132c88a773bb56635a7d58e9eeb6e7f53b13b59d60048",
+          "url": "assets/ui/icons/bolt.png",
+          "bytes": 3221
+        },
+        "expand": {
+          "crop": [
+            970,
+            968,
+            235,
+            244
+          ],
+          "size": 72,
+          "sha256": "7476f936b6238a9adc1f18c6f8eb719614474fad078f346cb7370a9650341975",
+          "url": "assets/ui/icons/expand.png",
+          "bytes": 3466
+        }
+      }
+    },
+    {
+      "source": "art/guild/icons/sheet-4.png",
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "55ed7ba30e7e49c9fa048160406daa7eb18520d0353827b130376b4103679635",
+      "icons": {
+        "home": {
+          "crop": [
+            13,
+            23,
+            296,
+            282
+          ],
+          "size": 72,
+          "sha256": "df29582b96e9c682fd70e8e177330eec8b4d20343c9a4b1f43fa18e9051a598b",
+          "url": "assets/ui/icons/home.png",
+          "bytes": 4654
+        },
+        "door": {
+          "crop": [
+            339,
+            32,
+            265,
+            270
+          ],
+          "size": 72,
+          "sha256": "4eabdad61e6341c4fdc327d4cc39f14ae9de46511db32e94b30c443f8c594819",
+          "url": "assets/ui/icons/door.png",
+          "bytes": 5204
+        },
+        "user": {
+          "crop": [
+            644,
+            15,
+            284,
+            298
+          ],
+          "size": 72,
+          "sha256": "26f4f06f8e7c616e50431a90514fc334a264fa926be97625e3e0f4b313d82bdd",
+          "url": "assets/ui/icons/user.png",
+          "bytes": 4584
+        },
+        "shield": {
+          "crop": [
+            974,
+            17,
+            246,
+            292
+          ],
+          "size": 72,
+          "sha256": "51860125a859471ae4ea917339672f551503ee97a8146acfc7e892bfa0efbeb9",
+          "url": "assets/ui/icons/shield.png",
+          "bytes": 4271
+        },
+        "login": {
+          "crop": [
+            30,
+            335,
+            268,
+            274
+          ],
+          "size": 72,
+          "sha256": "d0000814d185aec35d8ce0d003d474dafade6b48457f5b453ec609bee549c93e",
+          "url": "assets/ui/icons/login.png",
+          "bytes": 4670
+        },
+        "logout": {
+          "crop": [
+            325,
+            334,
+            284,
+            275
+          ],
+          "size": 72,
+          "sha256": "7356c297e191ecefbc1011e74962f21bcac00e69c183b139be0db7da68b88c6d",
+          "url": "assets/ui/icons/logout.png",
+          "bytes": 4565
+        },
+        "key": {
+          "crop": [
+            639,
+            334,
+            283,
+            284
+          ],
+          "size": 72,
+          "sha256": "0889188d578a87ea4ef15326d99c9394259320ca298594f15b2f52d93ef5387f",
+          "url": "assets/ui/icons/key.png",
+          "bytes": 3404
+        },
+        "trash": {
+          "crop": [
+            986,
+            325,
+            233,
+            293
+          ],
+          "size": 72,
+          "sha256": "c681ace10a174f42d147e4a5dacb0b9fe824d117c5970762afb2f5fbc9651d16",
+          "url": "assets/ui/icons/trash.png",
+          "bytes": 4390
+        },
+        "cloud": {
+          "crop": [
+            8,
+            672,
+            297,
+            212
+          ],
+          "size": 72,
+          "sha256": "a44464799e5395c3015d2d06a168b59036d41a773616a836472fcb3e55cd1a7e",
+          "url": "assets/ui/icons/cloud.png",
+          "bytes": 3808
+        },
+        "cloudOk": {
+          "crop": [
+            321,
+            670,
+            298,
+            216
+          ],
+          "size": 72,
+          "sha256": "9a2bd84f0a1a3ed157aab923a3913d220b83591ae33760e29858236601d6f87a",
+          "url": "assets/ui/icons/cloud_ok.png",
+          "bytes": 3778
+        },
+        "cloudSync": {
+          "crop": [
+            635,
+            670,
+            298,
+            218
+          ],
+          "size": 72,
+          "sha256": "3535a365bcb09bbcdc9e035aa0ec45ca9efddd29b12d6ff06c018a13448fcf0f",
+          "url": "assets/ui/icons/cloud_sync.png",
+          "bytes": 3864
+        },
+        "cloudOff": {
+          "crop": [
+            948,
+            672,
+            298,
+            213
+          ],
+          "size": 72,
+          "sha256": "e1154b352d9b5c549ffeba9173116ee4dcb610bcf420f225a25644a682b7b5cb",
+          "url": "assets/ui/icons/cloud_off.png",
+          "bytes": 3769
+        },
+        "refresh": {
+          "crop": [
+            34,
+            971,
+            258,
+            253
+          ],
+          "size": 72,
+          "sha256": "65a03919dbe86f5b015d25239f5e7e4008c6c6216473d5844fa329b8b5370549",
+          "url": "assets/ui/icons/refresh.png",
+          "bytes": 4412
+        },
+        "spin": {
+          "crop": [
+            337,
+            961,
+            259,
+            271
+          ],
+          "size": 72,
+          "sha256": "2b8a254ca9b700f0557e26b22dd7cf772cde70afce09364467d4f6a2df03ec12",
+          "url": "assets/ui/icons/spin.png",
+          "bytes": 3993
+        },
+        "reset": {
+          "crop": [
+            653,
+            963,
+            260,
+            271
+          ],
+          "size": 72,
+          "sha256": "b5d41a169bcd59498046ed13884f87aaf9036492d0fadcb64865c0453dc1877c",
+          "url": "assets/ui/icons/reset.png",
+          "bytes": 4159
+        },
+        "clock": {
+          "crop": [
+            971,
+            946,
+            245,
+            298
+          ],
+          "size": 72,
+          "sha256": "e769be068638eea63a272419dd8ca8f508ba394bb88ee4bf9b8867a8033009ee",
+          "url": "assets/ui/icons/clock.png",
+          "bytes": 4152
+        }
+      }
+    },
+    {
+      "source": "art/guild/icons/sheet-5.png",
+      "size": [
+        1254,
+        1254
+      ],
+      "sha256": "81b6ee5f7dfd5387b2403a5d306499dd53ffefa0999a5496bd01db4e73364a50",
+      "icons": {
+        "message": {
+          "crop": [
+            38,
+            83,
+            260,
+            191
+          ],
+          "size": 72,
+          "sha256": "6c7c9207cad6845cd3192f23f12532358b1e428e400058ee8111adfefb756135",
+          "url": "assets/ui/icons/message.png",
+          "bytes": 4504
+        },
+        "chat": {
+          "crop": [
+            339,
+            55,
+            269,
+            247
+          ],
+          "size": 72,
+          "sha256": "4c9251764bb6d48307c5219647005c267c4d4c1d1f27ce2fa2692cd547198c85",
+          "url": "assets/ui/icons/chat.png",
+          "bytes": 4474
+        },
+        "send": {
+          "crop": [
+            636,
+            54,
+            284,
+            237
+          ],
+          "size": 72,
+          "sha256": "66bd9e301657abbe8b048d1388788cfaa1ab19b1c64839872611d9b781d1123a",
+          "url": "assets/ui/icons/send.png",
+          "bytes": 3487
+        },
+        "clip": {
+          "crop": [
+            982,
+            46,
+            221,
+            271
+          ],
+          "size": 72,
+          "sha256": "b71f4bdc41643193acab02acaf46f41f36e9e24d4c82b195ebbe1d414068f2a1",
+          "url": "assets/ui/icons/clip.png",
+          "bytes": 3349
+        },
+        "file": {
+          "crop": [
+            57,
+            347,
+            220,
+            259
+          ],
+          "size": 72,
+          "sha256": "42c9383283fcf74a6eb36942410fd69e66f0123fd331ec8ddd2467e4ba7107fe",
+          "url": "assets/ui/icons/file.png",
+          "bytes": 4966
+        },
+        "box": {
+          "crop": [
+            343,
+            352,
+            255,
+            253
+          ],
+          "size": 72,
+          "sha256": "933a36de80272745c6334492ce116d773a378046fd209bf8468755c71ffd04c9",
+          "url": "assets/ui/icons/box.png",
+          "bytes": 5462
+        },
+        "inbox": {
+          "crop": [
+            639,
+            368,
+            282,
+            226
+          ],
+          "size": 72,
+          "sha256": "82b1644caa8e6b9f9a31df445630f9da128d1728780e4db94766f00a24230569",
+          "url": "assets/ui/icons/inbox.png",
+          "bytes": 4320
+        },
+        "chart": {
+          "crop": [
+            963,
+            362,
+            248,
+            232
+          ],
+          "size": 72,
+          "sha256": "6b15f8e1a7ca1306386c5ed024bd1eb60d1bb15233970cb46ac8fcd414cbfcb3",
+          "url": "assets/ui/icons/chart.png",
+          "bytes": 4181
+        },
+        "mouse": {
+          "crop": [
+            66,
+            645,
+            200,
+            284
+          ],
+          "size": 72,
+          "sha256": "80b3e7313ae88928ab7f9923e54fe4b71157d909e771d89a506ea90ac14a24a3",
+          "url": "assets/ui/icons/mouse.png",
+          "bytes": 4142
+        },
+        "kbd": {
+          "crop": [
+            326,
+            698,
+            290,
+            191
+          ],
+          "size": 72,
+          "sha256": "38327dacf138bed0286a93c7bb99b0a3588cd28faf4f403234d0af11fccaa1b9",
+          "url": "assets/ui/icons/kbd.png",
+          "bytes": 4036
+        },
+        "target": {
+          "crop": [
+            638,
+            645,
+            288,
+            278
+          ],
+          "size": 72,
+          "sha256": "c1aeeac34c97e162dcd3e018b29b81152a87936431c6d137189d58ecddbc5e70",
+          "url": "assets/ui/icons/target.png",
+          "bytes": 4812
+        },
+        "workerMarker": {
+          "crop": [
+            948,
+            637,
+            283,
+            290
+          ],
+          "size": 72,
+          "sha256": "b52480b6f2567a5469603e294ae19ecc6d70137a11f2bc04c54220c25cbcf4d1",
+          "url": "assets/ui/icons/worker_marker.png",
+          "bytes": 4588
+        },
+        "crest": {
+          "crop": [
+            19,
+            950,
+            286,
+            279
+          ],
+          "size": 224,
+          "sha256": "3f7480abb4de598ff623078eb7aa9928d3f7ea2d62ab7df6f8f656e052e86f87",
+          "url": "assets/ui/icons/crest.png",
+          "bytes": 33913
+        }
+      }
+    }
+  ],
+  "aliases": {
+    "warn": "warning"
+  }
+}

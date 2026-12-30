@@ -1,6 +1,5 @@
-/* Вход, облачное сохранение, обращения и панель администратора (js/cloud.js). Стиль «Дерево и пергамент», иконки — только SVG. */
+/* Вход, облачное сохранение, обращения и панель администратора (js/cloud.js). Стиль «Дерево и пергамент», иконки из реестра PNG. */
 .cl-ico { display: inline-flex; flex: none; width: 16px; height: 16px; align-items: center; justify-content: center; }
-.cl-ico svg { width: 100%; height: 100%; display: block; }
 .cl-spin { animation: clSpin .9s linear infinite; }
 @keyframes clSpin { to { transform: rotate(360deg); } }
 
@@ -20,7 +19,6 @@
 .cl-auth-head h2 { font-family: var(--f-head); font-size: 22px; color: var(--oak-dk); line-height: 1.1; }
 .cl-auth-head span { color: var(--ink-soft); font-size: 12.5px; }
 .cl-auth-logo { width: 42px; height: 42px; border-radius: 9px; display: grid; place-items: center; color: var(--parch); background: var(--wood); border: 2px solid var(--oak-edge); }
-.cl-auth-logo svg { width: 24px; height: 24px; }
 .cl-auth-btn { width: 100%; padding: 10px 12px; font-size: 13.5px; }
 .cl-auth-note { font-size: 11.5px; color: var(--ink-faint); text-align: center; }
 .cl-busy { display: flex; align-items: center; gap: 10px; padding: 14px 18px; font-size: 13px; flex-wrap: wrap; justify-content: center; max-width: 420px; }

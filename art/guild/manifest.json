@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "base": "assets/ui/guild/",
+  "stylesheet": "css/guild.css",
+  "valleySha256": "ff03dd95444d3ca470c7e35e575082bc5d7fa672d1a9ec8de65151bee390bb72",
+  "surfaceSourceSha256": "cf139873cff2609c362f2896ce10b93d201ea13d3020062c2eb5058cb21548b6",
+  "mentorSha256": "f3eb6440d678bee7f6e5cd4134acdad0d62c56bef235c725df123b24aac668b6",
+  "runtime": {
+    "oak.webp": {
+      "source": "materials.cjs",
+      "sourceSize": [
+        2048,
+        512
+      ],
+      "size": [
+        1024,
+        256
+      ],
+      "role": "Cabinet rails, windows and buttons",
+      "bytes": 23958,
+      "sha256": "e7924c91f2da4d44583629fef8389050aa1dd6406527b13f478fb56947873f81"
+    },
+    "paper.webp": {
+      "source": "materials.cjs",
+      "sourceSize": [
+        2048,
+        2048
+      ],
+      "size": [
+        1024,
+        1024
+      ],
+      "role": "Ledger cards, parchment and counters",
+      "bytes": 26442,
+      "sha256": "d2bf6f5c2a69d58e17794bfdaddfbc56a286be9a4749e2c008df313011027696"
+    },
+    "rule.svg": {
+      "source": "Original scalable SVG",
+      "sourceSize": [
+        320,
+        24
+      ],
+      "size": [
+        320,
+        24
+      ],
+      "role": "Foliage divider on forms, orders and cards",
+      "bytes": 546,
+      "sha256": "132d653ea181ee43846121d4f0c0a483637e839f404d50c0cc258a0216691427"
+    },
+    "valley.webp": {
+      "source": "valley.png",
+      "sourceSize": [
+        1870,
+        841
+      ],
+      "size": [
+        1870,
+        841
+      ],
+      "role": "Entrance and loading only",
+      "bytes": 550136,
+      "sha256": "f1851c1be725b0e8082075c433242bb4f01e0f661dbb0c20b193cdedab261cd1"
+    }
+  }
+}
