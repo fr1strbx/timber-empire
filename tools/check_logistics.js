@@ -158,6 +158,10 @@ async function cargo(era=1) {
   g.carrier=()=>r.workers.find(v=>v.id===w.id);
   return g;
 }
+function checkDropoff(g,w,depot) {
+  assert(!tile(g,w).building);
+  assert(L.roadTouches(g.map,depot).some(t=>w.x===t.x+.5 && w.y===t.y+.5),'exterior handoff');
+}
 function complete(g) {
   const w=g.carrier(), shop=g.b('carpenter'), st=g.b('storage'), s=g.s;
   const total=s.logs+w.carryAmount;
@@ -166,7 +170,7 @@ function complete(g) {
     assert(Math.hypot(x-w.x,y-w.y)<.24,'teleport');
     assert.equal(s.logs+w.carryAmount,total,'log conservation');
     if(loaded && !w.carryAmount) {
-      assert.equal(tile(g,w).building,st,'handoff at depot');
+      checkDropoff(g,w,st);
       assert.equal(w.commute,'toJob');assert(!w.pendingJob && !shop.staffArrived);
     }
     if(w.carryAmount) assert(!w.job && !w.commute && !shop.staffArrived);
@@ -176,6 +180,13 @@ function complete(g) {
   g.deliverCarriedLogs(w);g.delay(2);assert.equal(s.logs,total);
 }
 async function cargoChecks() {
+  {
+    const g=await cargo(), w=g.carrier(), st=g.b('storage');
+    w.movePath.push({x:st.x+st.w/2,y:st.y+st.h/2});
+    assert(g.restoreGame(copy(g.snapshotGame())));
+    assert(!g.carrier().movePath);
+    complete(g);
+  }
   for (const era of [1,2]) {
     const g=await cargo(era);
     const before=copy(g.snapshotGame());
@@ -196,6 +207,7 @@ async function cargoChecks() {
     const g=await cargo(),w=g.carrier();
     g.s.logs=g.s.storageCap-2;g.delay(15);
     assert.equal(w.carryAmount,3);assert.equal(w.block,'full');assert(!w.job);
+    checkDropoff(g,w,g.b('storage'));
     assert.equal(g.s.logs,g.s.storageCap);
     g.s.logs-=10;complete(g);
   }
@@ -244,7 +256,7 @@ async function cargoChecks() {
     const alt=TE.placeBuilding(g.map,'storage',34,15);
     g.remove(31,13);
     g.wait(()=>!w.carryAmount,'alternative warehouse',20);
-    assert.equal(tile(g,w).building,alt);
+    checkDropoff(g,w,alt);
     assert.equal(g.s.logs,25);
     g.tryBuildAt('road',31,13);
     complete(g);
@@ -270,6 +282,7 @@ async function cargoChecks() {
 }
 
 (async()=>{
+  if (process.argv.includes('--cargo-only')) return cargoChecks();
   await accessMatrix();
   await networks();
   await cargoChecks();

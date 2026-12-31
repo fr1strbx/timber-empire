@@ -270,7 +270,8 @@ async function regressions(saves) {
     g.deliverCarriedLogs(worker); // still on the far bank
     assert.equal(s.logs,logs);assert.equal(worker.carryAmount,carried);
     const depot=g.b('storage');
-    worker.x=depot.x+1;worker.y=depot.y+1;
+    const dropoff=TE.Logistics.roadTouches(g.map,depot)[0];
+    worker.x=dropoff.x+.5;worker.y=dropoff.y+.5;
     g.deliverCarriedLogs(worker);g.deliverCarriedLogs(worker);
     assert.equal(s.logs,logs+carried);assert.equal(worker.carryAmount,0);
   }

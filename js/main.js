@@ -1213,21 +1213,23 @@
     if (!bridgeFace(w, pathGoalY(w.movePath), la.dy)) faceAlong(w, la.dx, la.dy, dt);
     return false;
   }
+  // All storage levels use the same lot. Its adjacent road centre leaves
+  // half a tile of clearance for the boots and keeps the exit on this road.
   function depotAt(p) {
-    const b = p && map.at(Math.floor(p.x),Math.floor(p.y))?.building;
-    return b?.type === 'storage' ? b : null;
+    if (!p) return null;
+    const x = p.x - .5, y = p.y - .5;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !TE.Logistics.isPathTile(map,x,y)) return null;
+    return map.buildings.find(b => b.type === 'storage' &&
+      TE.Logistics.roadTouches(map,b).some(t => t.x === x && t.y === y)) || null;
   }
   function planDelivery(w) {
-    const goals = new Map();
+    const goals = new Set();
     for (const b of map.buildings) if (b.type === 'storage') {
-      for (const p of TE.Logistics.roadTouches(map,b)) goals.set(p.x+','+p.y,b);
+      for (const p of TE.Logistics.roadTouches(map,b)) goals.add(p.x+','+p.y);
     }
     const path = goals.size && workerRoute(w,goals);
     if (!path) return false;
-    const last = path[path.length-1], depot = goals.get(last.x+','+last.y);
-    // Keep the established carrying distance and depot arrival time.
     w.movePath = path.map(p => ({x:p.x+.5,y:p.y+.5}));
-    w.movePath.push({x:depot.x+depot.w/2,y:depot.y+depot.h/2});
     w.pathI = 0; w.movePhase = 'carry'; w.state = 'walk'; w.block = null;
     return true;
   }
@@ -1236,11 +1238,10 @@
   function validDelivery(w) {
     const route = w.movePath;
     if (!w.carryAmount || !route?.length || !(w.pathI >= 0 && w.pathI < route.length)) return false;
-    const depot = depotAt(route[route.length-1]);
-    if (!depot) return false;
+    // Old saves may still point inside the shed. Replan from the current position.
+    if (!depotAt(route[route.length-1])) return false;
     let x = Math.floor(w.x), y = Math.floor(w.y);
-    if (w.pathI === route.length-1 && depotAt(w) === depot) return true;
-    for (let i = w.pathI; i < route.length-1; i++) {
+    for (let i = w.pathI; i < route.length; i++) {
       const p = route[i], nx = Math.floor(p.x), ny = Math.floor(p.y);
       if (!TE.Logistics.isWalkTile(map,nx,ny)) return false;
       if (Math.abs(nx-x)+Math.abs(ny-y) > 1) {
@@ -1252,7 +1253,7 @@
       }
       x = nx; y = ny;
     }
-    return TE.Logistics.roadTouches(map,depot).some(p => p.x === x && p.y === y);
+    return true;
   }
   function deliverCarriedLogs(w) {
     if (!w.carryAmount) return;
