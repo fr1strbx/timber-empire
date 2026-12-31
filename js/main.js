@@ -4420,11 +4420,18 @@
     const avoid = { left: c.x - 36, top: c.y - 22, right: c.x + 36, bottom: c.y + 22 };
     aimArrow(c.x, c.y, text, true, avoid);
   }
-  // Передний угол следа (низ ромба на экране): подпись не садится на уже стоящий дом позади площадки.
-  function pointAtFront(x, y, w, h, text) {
-    const { B: p } = r.footprint(x, y, w, h), z = r.cam.zoom;
-    const sx = (p.x - r.cam.x) * z + canvas.width / 2, sy = (p.y - r.cam.y) * z + canvas.height / 2;
-    aimArrow(sx, sy, text, true, { left: sx - 36, top: sy - 22, right: sx + 36, bottom: sy + 14 });
+  // Подсказка и ограничение учебного шага используют один участок.
+  // Курсор привязывается к центру постройки, а не к её передней вершине.
+  function pointAtLot(type) {
+    const spot = suggestBuildTile(type);
+    if (!spot || !TE.canPlaceBuilding(map, fog, type, spot.x, spot.y).ok) return pointAtClosedSpot();
+    r.tutorialLot = spot;
+    const {x, y, w, h} = spot, c = footCenter(x, y, w, h);
+    const {T, R, B, L} = r.footprint(x, y, w, h), z = r.cam.zoom;
+    const dx = (R.x - L.x) * z / 2, dy = (B.y - T.y) * z / 2;
+    aimArrow(c.x, c.y, 'Поставь сюда', true, {
+      left: c.x - dx, top: c.y - dy, right: c.x + dx, bottom: c.y + dy
+    });
   }
   function visibleEl(selector) {
     return [...document.querySelectorAll(selector)].find(n => {
@@ -4505,12 +4512,14 @@
   // B-14: стрелка не рисуется поверх реплики Гордея и поверх окна, если цель не внутри окна
   let arrowInWindow = false;
   function updateTutorArrow() {
+    r.tutorialLot = null;
     const el = $('tutorArrow');
     if (!el) return;
     if (dialogState.open) { el.hidden = true; return; }
     arrowInWindow = false;
     updateTutorArrowInner();
     if (!el.hidden && TE.Windows && TE.Windows.isOpen && TE.Windows.isOpen() && !arrowInWindow) el.hidden = true;
+    if (el.hidden) r.tutorialLot = null;
   }
   function updateTutorArrowInner() {
     const el = $('tutorArrow');
@@ -4572,9 +4581,7 @@
       if (block) { pointAtFoot(block.x, block.y, block.w, block.h, 'Снеси: нет места'); return; }
       if (g.id && !hasBuilding(g.id)) {
         if (state.buildMode === g.id) {
-          const spot = suggestBuildTile(g.id);
-          if (spot) { pointAtFront(spot.x, spot.y, spot.w, spot.h, 'Поставь сюда'); return; }
-          pointAtClosedSpot(); return;
+          return pointAtLot(g.id);
         }
         needCard(g.id, 'Нажми «Построить»'); return;
       }
@@ -4594,9 +4601,7 @@
       const d = TE.BUILDINGS[g.id];
       if (d.reqTech && !hasTech(d.reqTech)) { needCard('tech:' + d.reqTech, 'Изучи это'); return; }
       if (state.buildMode === g.id) {
-        const spot = suggestBuildTile(g.id);
-        if (spot) { pointAtFront(spot.x, spot.y, spot.w, spot.h, 'Поставь сюда'); return; }
-        pointAtClosedSpot(); return;
+        return pointAtLot(g.id);
       }
       needCard(g.id, 'Нажми «Построить»'); return;
     }
@@ -4711,8 +4716,8 @@
       applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
     }
     r.selectedBuilding = selected;
-    r.draw(simLast, wallNow);   // рубка, пни, река — по часам симуляции, чтобы при ×10 картинка не отставала от расчёта
     updateTutorArrow();
+    r.draw(simLast, wallNow);   // рубка, пни, река — по часам симуляции, чтобы при ×10 картинка не отставала от расчёта
     updateZoomIndicator();
     renderHUD();
     if (selected && wallNow - lastInfoRender > 500) { updateRoadPreviewForSelection(); renderInfoCard(); }

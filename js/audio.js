@@ -117,14 +117,22 @@ TE.audio = (function () {
   // its gap. Ambient buffers and short effects stay ready for the session.
   async function load(key, paths, manifest) {
     requested.add(key);
-    const samples = await Promise.all(paths.map(async path => {
+    const pending = paths.map(async path => {
       try {
         const response = await fetch(path, {credentials:'omit', mode:'same-origin'});
         if (!response.ok) return null;
         const bytes = await response.arrayBuffer();
         return key === 'music' ? bytes : await context.decodeAudioData(bytes);
       } catch (_) { return null; } // A missing or unsupported file must not block gameplay.
-    }));
+    });
+    // Shuffle promises, not download completion order. The first selection
+    // can decode without waiting for either of the other two recordings.
+    if (key === 'music') {
+      bank ??= Object.create(null);
+      bank.music = pending;
+      return;
+    }
+    const samples = await Promise.all(pending);
     if (manifest !== files) return;
     const valid = samples.filter(Boolean);
     if (!valid.length) return;
@@ -135,7 +143,7 @@ TE.audio = (function () {
   }
 
   const draw = () => window.crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
-  let bag = [], previous = null, slot = null, due = 0;
+  let bag = [], previous = null, slot = null, due = null;
   const bad = new Set();
   function startMusic() {
     if (slot || !bank?.music || !prefs.music || !audible()) return;
@@ -151,11 +159,18 @@ TE.audio = (function () {
       if (slot !== turn) return; // Logout or a replacement bank during decoding.
       const source = turn.source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(music);
       const start = Math.max(context.currentTime, due);
+      if (!previous) {
+        // Independent of the settings bus so a slider or refocus cannot cancel it.
+        turn.intro = gain(music);
+        turn.intro.gain.setValueAtTime(0, start);
+        turn.intro.gain.linearRampToValueAtTime(1, start + 0.85);
+      }
+      source.connect(turn.intro || music);
       const end = start + buffer.duration;
       source.onended = () => {
         source.disconnect();
+        turn.intro?.disconnect();
         if (slot !== turn) return;
         slot = null;
         previous = track;
@@ -167,7 +182,11 @@ TE.audio = (function () {
       source.start(start);
     }
     if (track instanceof AudioBuffer) schedule(track);
-    else context.decodeAudioData(track.slice(0)).then(schedule, () => {
+    else track.then(bytes => {
+      if (slot !== turn) return;
+      if (!bytes) throw Error('Missing music track');
+      return context.decodeAudioData(bytes.slice(0));
+    }).then(schedule, () => {
       if (slot !== turn) return;
       slot = null;
       bad.add(track);
@@ -177,14 +196,17 @@ TE.audio = (function () {
   function clearMusic() {
     const source = slot?.source;
     if (source) { source.onended = null; source.stop(); source.disconnect(); }
+    slot?.intro?.disconnect();
     slot = previous = null;
-    bag = []; due = 0;
+    bag = []; due = null;
     bad.clear();
   }
   function startLoops() {
     if (!enabled() || context.state !== 'running') return;
+    // Begin the one-off lead-in on the first playable, unlocked audio frame.
+    due ??= context.currentTime + 5;
     if (files) {
-      for (const key of [...cues,...loops,'music']) {
+      for (const key of ['music',...cues,...loops]) {
         if (files[key] && prefs[bus(key)] && !requested.has(key)) load(key, files[key], files);
       }
     }

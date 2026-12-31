@@ -282,6 +282,7 @@ TE.Renderer = class {
     if (this.guideTiles && this.guideTiles.length) this.drawGuide(this.guideTiles, now);
 
     this.drawSteamZones(now);
+    if (this.tutorialLot) this.drawTutorialLot(this.tutorialLot);
     // 4) Превью постройки под курсором (если выбран режим строительства)
     if (this.ghost) this.drawGhost(this.ghost);
   }
@@ -763,7 +764,13 @@ TE.Renderer = class {
     const foot = this.footprint(b.x, b.y, b.w, b.h);
     if (sh) {
       const rect = this.buildingSpriteRect(b, foot);
-      if (rect) ctx.drawImage(sh, rect.x, rect.y, rect.w, rect.h);
+      if (rect && sh === this.imgs.storage_lvl1_shadow) {
+        // The open shed's pad centres in its 488px frame are (84,365),
+        // (249,428), (401,365). Register the shadow's lobes (75,362),
+        // (241,445), (409,362) to the stones. Keep the shared sprite pivot.
+        const k = rect.w / 488;
+        ctx.drawImage(sh, rect.x + 14 * k, rect.y + 90 * k, 464 * k, 371 * k);
+      } else if (rect) ctx.drawImage(sh, rect.x, rect.y, rect.w, rect.h);
     }
     const selected = this.selectedBuilding === b;
     if (!selected && !b.problemBlink) return;
@@ -908,6 +915,26 @@ TE.Renderer = class {
       }
       ctx.restore();
     }
+  }
+
+  drawTutorialLot({x, y, w, h}) {
+    const ctx = this.ctx, z = this.cam.zoom;
+    const {T, R, B, L} = this.footprint(x, y, w, h);
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(T.x, T.y); ctx.lineTo(R.x, R.y);
+    ctx.lineTo(B.x, B.y); ctx.lineTo(L.x, L.y); ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 208, 77, .26)'; ctx.fill();
+    ctx.lineWidth = 4 / z; ctx.strokeStyle = 'rgba(82, 48, 13, .8)'; ctx.stroke();
+    ctx.lineWidth = 2 / z; ctx.strokeStyle = '#ffdb75'; ctx.stroke();
+    // Trace each shared edge once, even on rectangular plots.
+    ctx.beginPath();
+    const line = (a, b) => { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); };
+    for (let i = 1; i < w; i++) line(this.toScreen(x + i, y), this.toScreen(x + i, y + h));
+    for (let j = 1; j < h; j++) line(this.toScreen(x, y + j), this.toScreen(x + w, y + j));
+    ctx.lineWidth = 1.5 / z; ctx.strokeStyle = 'rgba(255, 242, 181, .92)'; ctx.stroke();
+    ctx.restore();
   }
 
   drawGuide(tiles, now) {
