@@ -23,7 +23,16 @@ TE.Cloud = (function () {
   // ---- Сессия ----
   let session = null;
   function readSession() { try { const s = JSON.parse(localStorage.getItem(LS_SESSION) || 'null'); return s && s.access_token && s.refresh_token ? s : null; } catch (e) { return null; } }
-  function writeSession(s) { session = s; try { if (s) localStorage.setItem(LS_SESSION, JSON.stringify(s)); else localStorage.removeItem(LS_SESSION); } catch (e) { /* без localStorage — только в памяти */ } }
+  function writeSession(s, login = false) {
+    const prev = session;
+    session = s;
+    try {
+      const cached = readSession();
+      if (!login && prev?.access_token !== cached?.access_token) return;
+      if (s) localStorage.setItem(LS_SESSION, JSON.stringify(s));
+      else localStorage.removeItem(LS_SESSION);
+    } catch (_) { /* без localStorage — только в памяти */ }
+  }
   function sessionFrom(d) {
     const meta = (d.user && d.user.app_metadata) || {};
     const email = (d.user && d.user.email) || '';
@@ -44,17 +53,40 @@ TE.Cloud = (function () {
   }
   async function authPost(grant, body) {
     const res = await fetch(SB_URL + '/auth/v1/token?grant_type=' + grant, {
-      method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', signal: AbortSignal.timeout(10000), headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const d = await res.json().catch(() => ({}));
     if (!res.ok || !d.access_token) { const e = new Error(d.error_description || d.msg || d.message || ('HTTP ' + res.status)); e.status = res.status; e.code = d.error_code || d.error; throw e; }
     return sessionFrom(d);
   }
   let refreshing = null;
+  // Serialize rotation across tabs sharing an Auth session. Never adopt a
+  // different login or replace a more recent login in localStorage.
   function refreshSession() {
-    if (!session) return Promise.reject(new Error('Нет сессии'));
-    if (!refreshing) refreshing = authPost('refresh_token', { refresh_token: session.refresh_token })
-      .then(s => { writeSession(s); return s; })
+    if (!session || ended) return Promise.reject(new Error('Сессия завершена'));
+    if (refreshing) return refreshing;
+    const prev = session;
+    const rotate = async () => {
+      if (ended || prev !== session) throw new Error('Сессия завершена');
+      const cached = readSession();
+      const sid = s => {
+        try { return JSON.parse(atob(s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).session_id; }
+        catch { return null; }
+      };
+      // Only match tokens for deduplication. Authority comes from Auth + RPC.
+      const shared = cached?.user?.id === prev.user.id && cached.refresh_token !== prev.refresh_token &&
+        sid(prev) && sid(prev) === sid(cached) && cached.expires_at * 1000 > Date.now() + 90000;
+      const next = shared ? {...cached,role:prev.role,username:prev.username} :
+        await authPost('refresh_token', {refresh_token:prev.refresh_token});
+      if (ended || session !== prev || next.user.id !== prev.user.id) throw new Error('Сессия завершена');
+      if (lease?.admin && next.role !== 'admin') {
+        stopSession('revoked');
+        throw new Error('Права доступа изменились');
+      }
+      writeSession(next);
+      return next;
+    };
+    refreshing = (navigator.locks ? navigator.locks.request('te-auth-refresh',rotate) : rotate())
       .finally(() => { refreshing = null; });
     return refreshing;
   }
@@ -64,31 +96,190 @@ TE.Cloud = (function () {
   }
   // Запрос к Supabase с токеном; при 401 — одно обновление токена и повтор
   async function api(path, opts = {}, retried = false) {
+    if (ended) throw new Error('Сессия завершена');
+    // Storage uses its own policies. Re-check the lease immediately before
+    // initiating a blob mutation, without sending a game token to Storage.
+    if (lease && path.startsWith('/storage/v1/object/') && !path.startsWith('/storage/v1/object/sign/') && opts.method) {
+      if (!active()) throw new Error('Сессия неактивна');
+      await leaseRPC('heartbeat');
+    }
     await ensureFresh();
+    if (ended || (lease && !path.startsWith(RPC_PATH) && !active())) throw new Error('Сессия неактивна');
     const headers = Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, opts.headers || {});
-    const res = await fetch(SB_URL + path, Object.assign({}, opts, { headers }));
-    if (res.status === 401 && !retried) { await refreshSession(); return api(path, opts, true); }
+    if (lease && path.startsWith('/rest/v1/feedback_') && opts.method) headers['X-Client-Info'] = 'te-v8/' + lease.feedback;
+    const signal = AbortSignal.timeout(path.startsWith(RPC_PATH) ? 9000 : 60000);
+    const res = await fetch(SB_URL + path, Object.assign({}, opts, { headers, signal }));
+    if (res.status === 401 && !retried && !opts.headers?.Authorization) { await refreshSession(); return api(path, opts, true); }
     if (!res.ok) {
-      let msg = 'HTTP ' + res.status;
-      try { const d = await res.json(); msg = d.message || d.msg || d.error || msg; } catch (e) { /* пустой ответ */ }
-      const err = new Error(msg); err.status = res.status; throw err;
+      let code, msg = 'HTTP ' + res.status;
+      try { const d = await res.json(); code = d.code; msg = d.message || d.msg || d.error || msg; } catch (e) { /* пустой ответ */ }
+      const err = new Error(msg); err.status = res.status; err.code = code;
+      if (!lease && code === 'PT409' && path.startsWith('/rest/v1/game_saves')) stopSession('stale');
+      throw err;
     }
     return res;
   }
-  const isAdmin = () => !!(session && session.role === 'admin');
+  const isAdmin = () => !!(session && !ended && (lease ? lease.admin : session.role === 'admin'));
   const canFastForward = isAdmin;
-  // Client availability only. Exclusive server leases require a separate cutover.
-  let blocked = false;
-  const active = () => !!session && !blocked && !resetting;
   function loginToEmail(login) {
     const l = String(login || '').trim().toLowerCase();
     return l.includes('@') ? l : l + EMAIL_DOMAIN;
   }
 
-  // ---- Облачное сохранение ----
+  // Explicit release switch. The normal build must not require uninstalled RPCs.
+  const useV8 = document.currentScript?.dataset.session === 'v8';
+  // Авторизация Supabase и право управлять игрой — разные вещи.
+  // Право выдаёт только te8_claim при входе/открытии. Оно не попадает
+  // ни в localStorage, ни в сообщения соседним вкладкам, ни в снимок игры.
+  const PING_MS = 5000, CHECK_MS = 12000, RPC_PATH = '/rest/v1/rpc/';
+  let lease = null, seq = 0, ended = false, closing = false, blocked = false;
+  let confirmed = 0, confirmedWall = 0, lastPing = 0, checking = null, netVersion = 0;
+  let paused = 0, offlineSince = null, leaseTimer, pollTimer, channel, latestEpoch = 0;
   let game = null, pendingSave = null, autosave = false, saving = null, saveAgain = false;
-  let resetting = false;   // идёт сброс прогресса: никакие сохранения (автосейв, pagehide, keepalive) не должны вернуть старое состояние в облако
+  let resetting = false, lastTick = -Infinity;
   let lastSig = '', dirty = false, firstDirtyAt = 0, lastChangeAt = 0, lastStep = null, lastSavedAt = 0, saveTimer = null;
+
+  // A throttled/frozen tab verifies ownership BEFORE any catch-up. If still
+  // valid, elapsed hidden time counts. A known network outage never does.
+  function permittedNow() { return (offlineSince ?? performance.now()) - paused; }
+  function age() { return Math.max(performance.now() - confirmed, Date.now() - confirmedWall); }
+  function active() { return !!session && !ended && !closing && !resetting && !blocked && (!lease || age() < CHECK_MS); }
+  function panel(text) {
+    let node = document.getElementById('sessionPanel');
+    if (!text) { if (node) node.remove(); return; }
+    if (!node) {
+      node = el('<div id="sessionPanel" class="cl-overlay" role="alertdialog" aria-modal="true" aria-labelledby="sessionText" style="z-index:2147483647"><section class="paper" style="padding:30px;text-align:center"><h2 id="sessionText" style="font:26px Kurale,serif;margin:0"></h2></section></div>');
+      document.body.appendChild(node);
+      if (document.activeElement) document.activeElement.blur();
+    }
+    node.querySelector('h2').textContent = text;
+  }
+  for (const type of ['keydown','keyup','keypress','pointerdown','pointerup','pointermove','mousedown','mouseup','click','dblclick','contextmenu','touchstart','touchmove','touchend','wheel','input','submit','paste','drop']) {
+    addEventListener(type, e => {
+      if (!ended && (!lease || active())) return;
+      e.stopImmediatePropagation();
+      if (e.cancelable && !e.ctrlKey && !e.metaKey) e.preventDefault();
+    }, { capture: true, passive: false });
+  }
+  function stopSession(reason) {
+    if (ended) return;
+    ended = true;
+    autosave = saveAgain = false;
+    clearInterval(leaseTimer); clearInterval(saveTimer); clearInterval(pollTimer);
+    if (channel) channel.close();
+    if (game) game.stopLoop();
+    closeModal('resetModal');
+    closeModal('chatModal');
+    closeModal('feedbackModal');
+    document.getElementById('clLightbox')?.remove();
+    if (document.getElementById('adminModal')) closeModal('adminModal');
+    if (reason === 'closed') return;
+    panel(reason === 'stale' ? 'Вы вошли под другой сессией' :
+      reason === 'invalid' ? 'Не удалось подтвердить сохранение. Откройте игру снова.' :
+      'Сессия истекла. Откройте игру снова.');
+    for (const n of document.body.children) if (n.id !== 'sessionPanel') n.inert = true;
+  }
+  function unavailable() {
+    if (!lease || ended || closing || resetting) return;
+    netVersion++;
+    blocked = true;
+    if (offlineSince === null) offlineSince = performance.now();
+    panel('Нет связи с сервером. Игра приостановлена…');
+  }
+  function confirmLease(started) {
+    const now = performance.now();
+    if (offlineSince !== null) { paused += now - offlineSince; offlineSince = null; }
+    confirmed = started; confirmedWall = Date.now() - (now - started);
+    blocked = false;
+    panel(null);
+  }
+  const postJSON = data => ({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  function requestBody(op, snap = null) {
+    return {p_op:op, p_epoch:lease.epoch, p_token:lease.token, p_seq:op === 'heartbeat' ? 0 : ++seq, p_save:snap};
+  }
+  async function leaseRPC(op, snap = null, reauth = null) {
+    const opts = postJSON(requestBody(op, snap));
+    if (reauth) opts.headers.Authorization = 'Bearer ' + reauth.access_token;
+    const res = await api(RPC_PATH + 'te8_session', opts);
+    const out = await res.json();
+    if (out && out.ok === true) return;
+    const reason = out && out.reason || 'invalid';
+    if (!ended && (op === 'close' || op === 'reset' || (!closing && !resetting)) && reason !== 'password') stopSession(reason);
+    throw new Error(reason === 'password' ? 'Нужно снова подтвердить пароль.' : 'Сессия не подтверждена');
+  }
+  function ping(force = false) {
+    const t = performance.now();
+    if (!lease || ended || closing || resetting || checking || (!force && t-lastPing < PING_MS)) return;
+    lastPing = t;
+    if (age() >= CHECK_MS) {
+      blocked = true;
+      if (!document.hidden && offlineSince === null) panel('Проверяем связь с поселением…');
+    }
+    const version = netVersion;
+    checking = leaseRPC('heartbeat').then(() => {
+      if (ended || closing || resetting || version !== netVersion || performance.now()-t >= CHECK_MS) return;
+      confirmLease(t);
+    }).catch(e => {
+      if ([400,401,403].includes(e.status)) stopSession('revoked');
+      else unavailable();
+    }).finally(() => {
+      checking = null;
+      if (version !== netVersion && blocked && navigator.onLine && !ended && offlineSince === null) ping(true);
+    });
+  }
+  function revalidate() {
+    if (!lease || ended || closing || resetting) return;
+    if (checking) netVersion++;
+    blocked = true;
+    ping(true);
+  }
+  async function acquire() {
+    const t = performance.now();
+    let res;
+    try { res = await api(RPC_PATH + 'te8_claim', postJSON({})); }
+    catch (e) {
+      // Only the initial missing endpoint is optional. Never retry a failed
+      // session command as an unfenced write, including after a rollback.
+      if (e.status === 404 && e.code === 'PGRST202') return false;
+      throw e;
+    }
+    const data = await res.json();
+    if (data?.mode === 'rest') return false;
+    if (!data || data.ok !== true || !Number.isSafeInteger(data.epoch) || data.epoch < 1 || !data.token ||
+        !Object.hasOwn(data, 'save_data') || data.user_id !== session.user.id || !data.feedback_id) {
+      throw new Error('Сервер не подтвердил игровую сессию');
+    }
+    session.username = data.username || session.username;
+    session.role = data.admin === true ? 'admin' : 'tester';
+    if (channel) channel.postMessage({uid:session.user.id, epoch:data.epoch});
+    const s = data.save_data;
+    lease = {epoch:data.epoch, token:data.token, feedback:data.feedback_id, admin:data.admin === true};
+
+    pendingSave = s;
+    confirmLease(t);
+    lastPing = t;
+    leaseTimer = setInterval(ping, 1000);
+    if (latestEpoch > lease.epoch) revalidate();
+    addEventListener('pagehide', leave);
+    addEventListener('offline', unavailable);
+    addEventListener('online', revalidate);
+    addEventListener('focus', revalidate);
+    document.addEventListener('resume', revalidate);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) revalidate();
+      else if (active() && game) { game.flushElapsed?.(); saveNow(); }
+    }, true);
+    return true;
+  }
+  if (useV8) try {
+    channel = new BroadcastChannel('te_game_v8');
+    channel.onmessage = ({data}) => {
+      if (!session || !data || data.uid !== session.user.id || !Number.isSafeInteger(data.epoch)) return;
+      latestEpoch = Math.max(latestEpoch, data.epoch);
+      if (latestEpoch > (lease?.epoch || 0)) revalidate(); // signal only, server decides
+    };
+  } catch (_) { /* heartbeat remains authoritative on unsupported browsers */ }
+
   async function fetchCloudSave() {
     const res = await api('/rest/v1/game_saves?select=save_data,updated_at&user_id=eq.' + session.user.id, { headers: { Accept: 'application/json' } });
     const rows = await res.json();
@@ -101,13 +292,14 @@ TE.Cloud = (function () {
     return JSON.stringify([snap.state, snap.quests, snap.buildings, snap.tiles, snap.fog], (k, v) => (k === 'prodProgress' || k === 'growT' || k === 'nextRun' || k === 'burnLeft') ? undefined : v);
   }
   async function saveNow(snap) {
-    if (!game || !autosave || !session || resetting) return false;
+    if (!game || !autosave || !active()) return false;
     if (saving) { saveAgain = true; return saving; }
     snap = snap || game.snapshot();
     setCloudStatus('sync');
     saving = (async () => {
       try {
-        await api('/rest/v1/game_saves?on_conflict=user_id', {
+        if (lease) await leaseRPC('save',snap);
+        else await api('/rest/v1/game_saves?on_conflict=user_id', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify(saveRow(snap)),
@@ -116,8 +308,11 @@ TE.Cloud = (function () {
         setCloudStatus('ok');
         return true;
       } catch (e) {
-        console.warn('[cloud] сохранение не удалось:', e.message);
-        setCloudStatus('error', e.message);
+        if (!ended) {
+          dirty = true;
+          setCloudStatus('error',playerHelp('save',e));
+          if (lease) unavailable();
+        }
         return false;
       }
     })();
@@ -127,18 +322,39 @@ TE.Cloud = (function () {
     return ok;
   }
   function autosaveTick() {
-    if (!game || !autosave || resetting) return;
-    let snap;
-    try { snap = game.snapshot(); } catch (e) { console.warn('[cloud] снимок не удался:', e); return; }
-    const now = Date.now();
-    if (lastStep !== null && snap.step !== lastStep) { lastStep = snap.step; saveNow(snap); return; }   // веха: новый шаг обучения
+    ping();
+    if (!game || !autosave || !active() || performance.now()-lastTick < 1250) return;
+    lastTick = performance.now();
+    const snap = game.snapshot(), now = Date.now();
+    if (lastStep !== null && snap.step !== lastStep) { lastStep = snap.step; saveNow(snap); return; }
     lastStep = snap.step;
     const sig = sigOf(snap);
     if (sig !== lastSig) { lastSig = sig; lastChangeAt = now; if (!dirty) { dirty = true; firstDirtyAt = now; } }
-    if (dirty && !saving && (now - lastChangeAt >= 4000 || now - firstDirtyAt >= 15000)) saveNow(snap);
+    if (!saving && ((dirty && (now-lastChangeAt >= 4000 || now-firstDirtyAt >= 15000)) ||
+        (lease && lastSavedAt && now-lastSavedAt >= 30000))) saveNow(snap);
   }
+  function leave() {
+    if (ended || !lease || closing || resetting) return;
+    if (game && active()) game.flushElapsed?.();
+    const autosaveOnClose = autosave;
+    closing = true;
+    stopSession('closed');
+    // Never resume a closed page from bfcache or claim on focus/thaw.
+    addEventListener('pageshow', ev => { if (ev.persisted) panel('Сессия завершена. Откройте игру снова.'); });
+    try {
+      let snap = null;
+      if (autosaveOnClose && game) snap = game.snapshot();
+      const req = requestBody('close',snap);
+      if (new Blob([JSON.stringify(req)]).size > 60000) req.p_save = null;
+      const opts = postJSON(req);
+      opts.keepalive = true;
+      Object.assign(opts.headers,{apikey:SB_KEY, Authorization:'Bearer '+session.access_token});
+      fetch(SB_URL + RPC_PATH + 'te8_session',opts).catch(() => {});
+    } catch (_) { /* сервер закроет право по истечении 90 с */ }
+  }
+
   function saveOnLeave() {
-    if (!game || !autosave || !session || resetting) return;
+    if (!game || !autosave || !active()) return;
     try {
       game.flushElapsed?.();
       const snap = game.snapshot();
@@ -191,7 +407,7 @@ TE.Cloud = (function () {
       btn.disabled = true;
       try {
         const s = await authPost('password', { email: loginToEmail(login), password: pass });
-        writeSession(s);
+        writeSession(s, true);
         overlay.querySelector('#authPass').value = '';
         await afterLogin();
       } catch (err) {
@@ -221,9 +437,13 @@ TE.Cloud = (function () {
   async function afterLogin() {
     showBusy('Загружаем сохранение «' + session.username + '»…');
     try {
-      const row = await fetchCloudSave();
-      if (row && !row.save_data) throw new Error('Missing settlement snapshot');
-      pendingSave = row ? row.save_data : null;
+      if (useV8 && await acquire()) {
+        if (ended) return;
+      } else {
+        const row = await fetchCloudSave();
+        if (row && !row.save_data) throw new Error('Missing settlement snapshot');
+        pendingSave = row ? row.save_data : null;
+      }
     } catch (e) {
       if (e.status === 401 || e.status === 400) { writeSession(null); showForm(); overlay.querySelector('#authErr').textContent = 'Сессия истекла. Войдите снова.'; return; }
       showBusy('Не удалось открыть поселение. ' + playerHelp('load', e), true);
@@ -314,7 +534,7 @@ TE.Cloud = (function () {
     resetDock.style.bottom = 'auto';
   }
   function openReset() {
-    if (!session || resetting) return;
+    if (!active()) return;
     const u = session.username;
     const m = openModal('resetModal', 'Сброс прогресса', 'warn',
       '<form id="rsForm" class="cl-form" novalidate autocomplete="on">' +
@@ -372,6 +592,29 @@ TE.Cloud = (function () {
       return 'Не удалось проверить пароль: ' + e.message;
     }
     if (!fresh || !fresh.user || fresh.user.id !== uid) return 'Неверный пароль';
+    if (!active()) return 'Сессия неактивна.';
+    if (lease) {
+      resetting = true;
+      saveAgain = false;
+      if (saving) await saving;
+      onStage && onStage('Сбрасываем прогресс…');
+      try {
+        // Both a fresh password login and the current fence are required. The
+        // server deletes the save and closes this exact lease atomically.
+        await leaseRPC('reset', null, fresh);
+      } catch (e) {
+        resetting = false;
+        revalidate(); // a lost response might mean the reset already committed
+        return 'Не удалось подтвердить сброс. ' + playerHelp('reset', e);
+      }
+      if (ended) return 'Сессия завершена.';
+      writeSession(fresh);
+      stopSession('closed');
+      onStage && onStage('Начинаем заново…');
+      try { sessionStorage.setItem('te_reset_done', '1'); } catch (e) { /* без тоста */ }
+      location.reload();
+      return true;
+    }
     // 2) с этого момента никакое сохранение старого состояния не уйдёт в облако
     resetting = true;
     writeSession(fresh);   // свежие токены из проверки пароля — после перезагрузки вход сохранится
@@ -427,15 +670,32 @@ TE.Cloud = (function () {
     b.dataset.state = kind;
   }
   async function logout() {
-    if (resetting) return;
+    if (!active()) return;
+    if (lease) {
+      game?.flushElapsed?.();
+      closing = true;
+      try { await leaseRPC('close', game && autosave ? game.snapshot() : null); }
+      catch (e) {
+        closing = false;
+        if (!ended) { setCloudStatus('error',playerHelp('save',e)); unavailable(); }
+        return;
+      }
+      // Other tabs may use the same GoTrue session. Never revoke their JWT.
+      stopSession('closed');
+      writeSession(null);
+      if (readSession()) panel('Вы вышли из игры. Откройте игру снова.');
+      else location.reload();
+      return;
+    }
     const btn = dock && dock.querySelector('#logoutBtn');
     if (btn) btn.disabled = true;
     game?.flushElapsed?.();
     if (game && game.stopLoop) game.stopLoop();   // игра перестаёт считаться (rAF и фоновый тикер), дальше — финальное сохранение
     if (game && autosave) { if (saving) await saving; dirty = true; await saveNow(game.snapshot()); }
+    if (ended) return;
     autosave = false;
     if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
-    try { if (session) await fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token } }); } catch (e) { /* выход локально */ }
+    try { if (session) await fetch(SB_URL + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token } }); } catch (e) { /* выход локально */ }
     writeSession(null);
     location.reload();
   }
@@ -447,13 +707,21 @@ TE.Cloud = (function () {
     o.classList.add('is-hiding');
     setTimeout(() => o.remove(), 400);
   }
-  function attach(g, restoreSaved = g.restore) {
+  async function attach(g, restoreSaved = g.restore) {
     game = g;
+    // Revalidate after a slow map load. Never start a blank settlement
+    // while a saved town is waiting for a valid lease.
+    while (lease && !ended && !active()) {
+      ping();
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (ended) { game.stopLoop(); return; }
     // экран загрузки — до первого нарисованного кадра (main.js запускает цикл сразу после attach)
     let restoredOk = true;
-    if (pendingSave) {
+    if (pendingSave !== null) {
       try { restoredOk = !!restoreSaved(pendingSave); } catch (e) { console.error('[cloud] восстановление не удалось:', e); restoredOk = false; }
       if (!restoredOk) {
+        if (lease) { stopSession('invalid'); return; }
         blocked = true;
         game.stopLoop?.();
         showBusy('Не удалось открыть поселение. Сохранение осталось без изменений.', true);
@@ -471,10 +739,10 @@ TE.Cloud = (function () {
     try { const s0 = game.snapshot(); lastSig = sigOf(s0); lastStep = s0.step; } catch (e) { /* первый тик посчитает */ }
     if (!lastSavedAt) { dirty = true; firstDirtyAt = Date.now() - 12000; }   // новая партия — первое сохранение через пару секунд
     saveTimer = setInterval(autosaveTick, 1500);
-    addEventListener('pagehide', saveOnLeave);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeave(); });
-    if (isAdmin()) { refreshNewCount(); setInterval(refreshNewCount, 20000); }
-    else { pollChat(); setInterval(pollChat, 15000); }
+    if (!lease) addEventListener('pagehide', saveOnLeave);
+    if (!lease) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeave(); });
+    if (isAdmin()) { refreshNewCount(); pollTimer = setInterval(refreshNewCount, 20000); }
+    else { pollChat(); pollTimer = setInterval(pollChat, 15000); }
   }
 
   // ---- Общие модальные окна ----
@@ -934,7 +1202,8 @@ TE.Cloud = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   return {
-    ready, active, attach, tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin, openReset,
+    get protocol() { return lease ? 'v8' : 'rest'; },
+    ready, active, permittedNow, keepalive:ping, attach, tick: autosaveTick, isAdmin, pollChat, saveNow: () => { dirty = true; return saveNow(); }, logout, openFeedback, openAdmin, openReset,
     get resetting() { return resetting; },
     get session() { return session ? { username: session.username, role: session.role, userId: session.user.id } : null; },
   };

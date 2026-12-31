@@ -30,11 +30,11 @@ function fixture() {
     const p = new URL(url).pathname;
     if (p === '/auth/v1/token') return Response.json({access_token:'mock',refresh_token:'mock',
       user:{id:'fixture',email:'fixture@example.invalid',app_metadata:{username:'Fixture'}}});
-    if (p.endsWith('/te_claim')) {
+    if (p.endsWith('/te8_claim')) {
       q.claims++;
-      return Response.json({ok:true,epoch:1,token:'fixture',admin:false,username:'Fixture',save_data:null});
+      return Response.json({ok:true,epoch:1,token:'fixture',user_id:'fixture',feedback_id:'proof',admin:false,username:'Fixture',save_data:null});
     }
-    if (p.endsWith('/te_session')) {
+    if (p.endsWith('/te8_session')) {
       if (q.stale) return Response.json({ok:false,reason:'stale'});
       if (JSON.parse(opts.body).p_save) q.saves++;
       return Response.json({ok:true});
@@ -64,6 +64,8 @@ async function test(browser, [width,height,deviceScaleFactor]) {
   await ctx.route('**/*',route=>{
     const url=route.request().url();
     const file=path.resolve(root,new URL(url).pathname.slice('/timber-empire/'.length)||'index.html');
+    if (process.env.TE_SESSION_TEST==='v8' && url.startsWith(site) && file===path.join(root,'index.html'))
+      return route.fulfill({body:require('./staged_cloud')(),contentType:'text/html'});
     if (url.startsWith(site) && file.startsWith(root+path.sep) && fs.existsSync(file)) return route.fulfill({path:file});
     errors.push('Blocked URL or missing asset: '+new URL(url).pathname);
     return route.abort();
@@ -219,7 +221,7 @@ async function test(browser, [width,height,deviceScaleFactor]) {
       await p.waitForSelector('#sessionPanel');
       await esc(); await p.keyboard.press('Tab');
       await inspect('stale','#sessionPanel section,#sessionText');
-      assert.equal(await p.innerText('#sessionText'),'Вы вошли в другой сессии');
+      assert.equal(await p.innerText('#sessionText'),'Вы вошли под другой сессией');
       assert.equal(await p.locator('#sessionPanel button').count(),0);
       assert(await p.evaluate(()=>!TE.Cloud.active()&&TE.game.r.canvas.inert));
     }

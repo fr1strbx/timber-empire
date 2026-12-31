@@ -59,15 +59,20 @@ verify(LIVE, 'assets/audio', 'assets/ui/icons', 'assets/ui/guild', 'assets/ui/to
 config = git('show',V5+':js/config.js').decode().replace('«Проложить дорогу»','«Построить дорогу»')
 if config != (ROOT/'js/config.js').read_text():
     raise SystemExit('Unexpected balance or scenario change')
-verify('a73363e249ad7f9f54a506e680e2920a425dc078','js/cloud.js','backend')
+verify('a73363e249ad7f9f54a506e680e2920a425dc078','js/cloud.js','backend',revised={'js/cloud.js','backend/README.md'})
 # The pier is now ordinary water. Refused building actions keep their window open.
 for path, expected in {
+    'js/cloud.js': 'aca7f8dc85bd85845f87a6bf95bbe3a99f8a7162708d50f9e1a8dbd7c2fdb36d',
+    'backend/v8/20261231120202_timber_session_v8.sql': '4f1dde36af2795177a3c92ca3a8ef8f937a6ad0e40b8dfcce16b300d1ca0a8ad',
+    'backend/v8/rollback.sql': '461d7d15c95900a6b073398d3ecc1dc526c6a300bd383d0e5e3ccf30ab555541',
     'js/mapgen.js': 'd07054293e0d4d1193851547fe20a5b6ad390580a278f781022baab8dd451957',
     'js/windows/core.js': '2e5be44ab0bf705c0a314f6c10e2374e1d5a5e56b80cffdb1b2e0126f27a6e12',
 }.items():
     if sha256((ROOT/path).read_bytes()).hexdigest() != expected:
         raise SystemExit('Unexpected changes to ' + path)
 html = (ROOT / 'index.html').read_text()
+if html.count('data-session="rest" src="js/cloud.js?') != 1:
+    raise SystemExit('Unexpected session rollout: audit server readiness and the rollout plan first')
 for path in git('diff', '--name-only', LIVE, '--', '*.js', '*.css').decode().splitlines():
     if path.startswith('tools/') or path.startswith('art/'):
         continue

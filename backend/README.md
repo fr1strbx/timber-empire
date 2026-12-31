@@ -1,8 +1,12 @@
-# Era 1 session protocol, v5
+# Timber game sessions
 
-**Staging only.** The cumulative web client uses direct REST saves. Do not apply the write guards while this client or earlier cached clients are active. The paired [RPC client](https://github.com/fr1strbx/timber-empire/blob/67dd1c1c875910defcfc93695589c673fa50248f/js/cloud.js) is served only by isolated tests. A static Pages update needs no SQL.
+Review the [v8 candidate, switch and rollback](v8/README.md). Pages defaults to REST. No SQL here is applied by the website. Do **not** combine v8 and v5.
 
-The paired RPC client requires this SQL. Neither applying it to a live project nor publishing the client is part of the local tests.
+## Archived v5 design (retired, incompatible with existing towns)
+
+**Staging only.** The cumulative web client uses direct REST saves. Do not apply the write guards while this client or earlier cached clients are active. The paired [RPC client](https://github.com/fr1strbx/timber-empire/blob/67dd1c1c875910defcfc93695589c673fa50248f/js/cloud.js) is preserved in history only. A static Pages update needs no SQL.
+
+The notes below describe that older client only. Neither applying it to a live project nor publishing the client is part of the local tests.
 
 ## Authority and continuity
 
@@ -25,7 +29,9 @@ The paired RPC client requires this SQL. Neither applying it to a live project n
 2. Stage the client and a recoverable database backup before cutover. Drain old clients in a maintenance window. Run [preflight.sql](preflight.sql) once as the migration owner. This creates an owner-only RLS snapshot of game saves in the unexposed schema `te_restore_v5`. Never publish, expose or overwrite that copy. Assemble the production migration by inserting [cutover-guard.sql](cutover-guard.sql) just after the first `begin;` of [session-v5.sql](session-v5.sql) in the same transaction. Run the result once as the same owner. Both steps abort on saves less than 180 seconds old. The second also locks and compares both tables in both directions before installing the write fence. A busy table, recent save, incomplete backup or different snapshot must abort release. A quiet timestamp alone cannot exclude a suspended client or a client clock offset. Keep a separate database recovery point and coordinate the maintenance window. It is transactional, refreshes the PostgREST schema and intentionally blocks direct writes by old browser clients. It neither disables RLS nor rewrites save rows. Confirm the new RPCs work with a throwaway account before allowing v5 traffic. Coordinate the paired client switch and invalidate stale page/script caches. There is no fallback to unfenced writes on migration error.
 3. To roll back, drain v5 clients, run [session-v5.rollback.sql](session-v5.rollback.sql) as the same owner and restore the matching previous static client and cache keys. This removes only the added guards, functions and temporary authority rows. Existing grants, RLS policies, accounts, saves and feedback remain. Restoring the old client restores its previous session semantics and Era 2 behavior. Do not restore old data over newer player saves.
 
-## Isolated test
+## Historical isolated test
+
+The commands in this archived section describe the tooling at [the prior baseline](https://github.com/fr1strbx/timber-empire/tree/9470545cc04803dabd28f6cd012c779e70d6708e). In this branch check_sessions.js exercises v8.
 
 Use an unprivileged development machine with PostgreSQL 17 tools (`initdb`, `pg_ctl`) on PATH, Node.js, the development-only `pg` module and optionally Playwright and Chromium. Put test dependencies outside the published tree. The script initializes a temporary private Unix socket cluster, sets up synthetic roles and data, and applies both directions of the migration. It never accepts a database connection string. Browser requests are intercepted, local game files run under the Pages subpath, and the test adapter maps RPCs to PostgreSQL with synthetic auth claims. This exercises the real client and database logic. Hosted PostgREST, Auth and Storage remain separate staging checks.
 

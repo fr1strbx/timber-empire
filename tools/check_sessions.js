@@ -15,7 +15,7 @@ const fixture = `
   create role authenticated;
   create schema auth;
   create table auth.users(id uuid primary key);
-  create table auth.sessions(id uuid primary key, user_id uuid references auth.users(id));
+  create table auth.sessions(id uuid primary key, user_id uuid references auth.users(id), not_after timestamptz);
   create function auth.jwt() returns jsonb language sql stable as $$
     select current_setting('request.jwt.claims',true)::jsonb $$;
   create function auth.uid() returns uuid language sql stable as $$
@@ -39,13 +39,16 @@ async function db() {
   return c;
 }
 const single = async (c,q,v) => (await c.query(q,v)).rows[0].answer;
-const claim = c => single(c,'select te_claim() answer');
-const op = (c,l,k,n=0,s=null) => single(c,'select te_session($1,$2,$3,$4,$5) answer',[k,l.epoch,l.token,n,s]);
+const claim = c => single(c,'select te8_claim() answer');
+const op = (c,l,k,n=0,s=null) => single(c,'select te8_session($1,$2,$3,$4,$5) answer',[k,l.epoch,l.token,n,s]);
 const denied = promise => assert.rejects(promise, e => e.code==='42501');
 const save = coins => ({v:1,era:1,state:{coins,era:1,incomeMult:1},step:2,quests:{i:2},buildings:[],workers:[],tiles:[],fog:{owned:[]}});
 async function test(owner) {
   await owner.query(fixture);
-  await owner.query(sql('session-v5'));
+  const install = sql('v8/20261231120202_timber_session_v8');
+  await owner.query(install);
+  await owner.query(install);
+  const enroll = async uid => owner.query('insert into te_v8.leases(user_id) values ($1) on conflict do nothing',[uid]);
   const user=async (id=randomUUID(),admin=false) => {
     const c=await db(), sid=randomUUID();
     await owner.query('insert into auth.users values ($1) on conflict do nothing',[id]);
@@ -58,12 +61,12 @@ async function test(owner) {
     return Object.assign(c,{uid:id,sid});
   };
   async function realExpiry() {
-    const c=await user(), l=await claim(c);
+    const c=await user(); await enroll(c.uid); const l=await claim(c);
     const started=performance.now();
     // Row inspection does not extend the lease. No heartbeat for 90s.
     await owner.query('select 1');
     await new Promise(r=>setTimeout(r,89500));
-    const before=await single(owner,'select expires_at>clock_timestamp() answer from te_v5.leases where user_id=$1',[c.uid]);
+    const before=await single(owner,'select expires_at>clock_timestamp() answer from te_v8.leases where user_id=$1',[c.uid]);
     const elapsed=performance.now()-started;
     await new Promise(r=>setTimeout(r,850));
     assert.equal((await op(c,l,'heartbeat')).reason,'expired');
@@ -74,14 +77,23 @@ async function test(owner) {
   await anon.query('set role anon');
   await denied(claim(anon));
   const a=await user(), b=await user(a.uid), x=await user(undefined,true);
-  await denied(a.query('select * from te_v5.leases'));
+  await denied(a.query('select * from te_v8.leases'));
+  assert.deepEqual(await claim(a),{mode:'rest'});
+  await enroll(a.uid); await enroll(x.uid);
+  // Hold a real legacy write across the first protected claim.
+  await a.query('begin');
+  await a.query("insert into game_saves(user_id,save_data) values (auth.uid(),$1)",[save(44)]);
+  const first=claim(b);
+  await a.query('select pg_sleep(.04)');
+  await a.query('commit');
+  assert.equal((await first).save_data.state.coins,44);
   const l=await claim(a);
-  assert.equal(l.save_data,null);
+  assert.equal(l.save_data.state.coins,44);
   assert.equal(l.admin,false);
   assert((await op(a,l,'save',1,save(51))).ok);
   assert.equal((await x.query('select * from game_saves')).rowCount,0);
   for (const query of ['insert into game_saves values (auth.uid())','update game_saves set era=2','delete from game_saves','truncate game_saves']) {
-    await denied(a.query(query));
+    await assert.rejects(a.query(query),e=>e.code===(query.startsWith('truncate')?'42501':'PT409'));
   }
   const xl=await claim(x);
   assert.equal(xl.admin,true);
@@ -89,7 +101,9 @@ async function test(owner) {
   assert.equal((await op(x,l,'save',2,save(99))).reason,'stale');
   assert.equal((await op(b,l,'save',2,save(99))).reason,'invalid');
   assert.equal((await op(a,l,'reset',2)).reason,'password');
-  const proof=(c,v)=>c.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-client-info':'te-v5/'+v.feedback_id})]);
+  const proof=(c,v)=>c.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-client-info':'te-v8/'+v.feedback_id})]);
+  await a.query('insert into feedback_reports values (2,auth.uid())'); // legacy feedback
+  await proof(a,{feedback_id:randomUUID()});
   await denied(a.query('insert into feedback_reports values (1,auth.uid())'));
   await proof(a,l);
   await denied(a.query('truncate feedback_messages'));
@@ -132,7 +146,7 @@ async function test(owner) {
   assert.equal((await op(a,next,'save',2,save(0))).reason,'expired');
   const resumed=await claim(b);
   assert.equal(resumed.save_data.state.coins,74);
-  await owner.query("update te_v5.leases set expires_at=clock_timestamp()-interval '1 second' where user_id=$1",[a.uid]);
+  await owner.query("update te_v8.leases set expires_at=clock_timestamp()-interval '1 second' where user_id=$1",[a.uid]);
   assert.equal((await op(b,resumed,'heartbeat')).reason,'expired');
   assert.equal((await op(b,resumed,'save',1,save(0))).reason,'expired');
   const reset=await claim(a);
@@ -144,16 +158,31 @@ async function test(owner) {
   assert.equal((await claim(a)).save_data,null);
   await owner.query("insert into game_saves (user_id,save_data,era) values ($1,$2,2)",[a.uid,{era:2,state:{coins:80,era:2}}]);
   const legacy=await claim(b);
-  assert(legacy.legacy);
-  assert.equal((await op(b,legacy,'save',1,save(0))).reason,'legacy');
-  assert.equal((await op(a,legacy,'reset',2)).reason,'legacy');
+  assert.equal(legacy.save_data.state.era,2);
+  assert.equal((await op(b,legacy,'save',1,save(0))).reason,'invalid');
+  const industry=save(80);industry.era=industry.state.era=2;
+  assert((await op(b,legacy,'save',1,industry)).ok);
+  assert.equal((await op(b,legacy,'save',2,{...industry,era:3})).reason,'invalid');
+  await owner.query("update auth.sessions set not_after=now()-interval '1 second' where id=$1",[b.sid]);
+  await denied(claim(b));
+  assert.equal((await op(b,legacy,'heartbeat')).reason,'revoked');
   await owner.query('delete from auth.sessions where id=$1',[b.sid]);
   await denied(claim(b));
   assert.equal((await op(b,legacy,'heartbeat')).reason,'revoked');
   console.log('SQL: concurrent claims x20, saved snapshot race, RLS, reset, feedback, stale/expired/revoked auth, era guard OK');
-  if (process.argv.includes('--browser')) await browserTest(await user(),user,owner);
+  await owner.query(install); // a live lease must not be reinitialized
+  assert((await op(x,xl,'heartbeat')).ok);
+  if (process.argv.includes('--browser')) {
+    const first=await user();await enroll(first.uid);
+    await browserTest(first,user,owner);
+  }
   await expiry;
-  await owner.query(sql('session-v5.rollback'));
+  await claim(a);
+  await assert.rejects(owner.query(sql('v8/rollback')), /Still active/);
+  await owner.query('rollback');
+  await owner.query("update te_v8.leases set expires_at=now()");
+  await owner.query(sql('v8/rollback'));
+  await owner.query(sql('v8/rollback'));
   assert.equal((await a.query('select save_data from game_saves')).rows[0].save_data.state.coins,80);
   await a.query('update game_saves set step=4');
   console.log('Rollback: existing save, grants and policies intact');
@@ -181,7 +210,7 @@ run().catch(e=>{console.error(e);process.exitCode=1;});
 async function browserTest(first, user, owner) {
   const {chromium}=require('playwright');
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM || undefined});
-  const stagedCloud = require('./staged_cloud')();
+  const enable = require('./staged_cloud');
   const site='http://localhost:8624/timber-empire/', errors=[];
   const profile=async c=>{
     const context=await browser.newContext({viewport:{width:1024,height:680},serviceWorkers:'block'});
@@ -193,7 +222,7 @@ async function browserTest(first, user, owner) {
         const rel=u.pathname.slice('/timber-empire/'.length) || 'index.html';
         const f=path.join(root,rel);
         if(!f.startsWith(root+path.sep)||!fs.existsSync(f)){errors.push(rel);return route.abort();}
-        if (rel==='js/cloud.js') return route.fulfill({body:stagedCloud,contentType:'application/javascript'});
+        if (rel==='index.html') return route.fulfill({body:enable(),contentType:'text/html'});
         return route.fulfill({path:f});
       }
       if(!u.hostname.endsWith('.supabase.co')) {errors.push(u.hostname);return route.abort();}
@@ -204,10 +233,16 @@ async function browserTest(first, user, owner) {
       if(u.pathname==='/auth/v1/token') {
         // Intentionally untrusted local metadata. The SQL role must prevail.
         json={access_token:'fixture',refresh_token:'fixture',user:{id:c.uid,email:'fixture@example.test',app_metadata:{role:'admin'}}};
-      } else if(u.pathname==='/rest/v1/rpc/te_claim') {
+      } else if(u.pathname==='/auth/v1/user') {
+        json={id:c.uid,app_metadata:{role:'tester'}};
+      } else if(u.pathname==='/rest/v1/rpc/te8_claim') {
         json=await claim(c);d.claims++;d.opened=Date.now();
-      } else if(u.pathname==='/rest/v1/rpc/te_session') {
+      } else if(u.pathname==='/rest/v1/rpc/te8_session') {
         const p=req.postDataJSON();
+        if (p.p_op==='save' && d.hold) {
+          d.intercepted();
+          await d.hold;
+        }
         json=await op(c,{epoch:p.p_epoch,token:p.p_token},p.p_op,p.p_seq,p.p_save);
         if(p.p_op==='close' && json.ok) d.closed=true;
       } else if(!u.pathname.startsWith('/rest/v1/feedback_') && u.pathname!=='/auth/v1/logout') {
@@ -230,7 +265,7 @@ async function browserTest(first, user, owner) {
   }
   const ready=p=>p.waitForFunction(()=>window.TE?.game?.snapshot && TE.Cloud.active() && !document.getElementById('authOverlay'));
   const waitLock=async p=>{
-    await p.waitForFunction(()=>document.getElementById('sessionText')?.textContent==='Вы вошли в другой сессии');
+    await p.waitForFunction(()=>document.getElementById('sessionText')?.textContent==='Вы вошли под другой сессией');
     assert.equal(await p.locator('#sessionPanel button').count(),0);
     const before=await p.evaluate(()=>[TE.game.simClock(),TE.game.state.coins]);
     await p.keyboard.press('Escape');
@@ -248,7 +283,17 @@ async function browserTest(first, user, owner) {
     assert.equal(await p.evaluate(()=>TE.game.setSimScale(10)),1);
     assert.equal(await p.locator('#ffBtn,#qDebug,#adminBtn').count(),0);
     assert(await p.evaluate(()=>{ TE.game.state.coins=257; return TE.Cloud.saveNow(); }));
+    // Hold the next snapshot outside the server until a second device wins.
+    // Its speculative coin delta must never appear on that device.
+    const arrived=new Promise(resolve=>{d1.intercepted=resolve;});
+    d1.hold=new Promise(resolve=>{d1.release=resolve;});
+    await p.evaluate(()=>{TE.game.state.coins=777;window.lateSave=TE.Cloud.saveNow();});
+    await Promise.race([arrived,p.waitForTimeout(4000).then(()=>{throw Error('save never reached transport');})]);
     const p2=await open(d2);
+    for(let i=0;i<100 && !d2.claims;++i)await p.waitForTimeout(50);
+    assert.equal(d2.claims,1);
+    d1.release();
+    assert.equal(await p.evaluate(()=>window.lateSave),false);
     await p.waitForSelector('#sessionText',{timeout:16000});
     const crossMs=Date.now()-d2.opened;
     await waitLock(p);await ready(p2);
@@ -272,23 +317,71 @@ async function browserTest(first, user, owner) {
     await ready(p3);
     assert((await p3.evaluate(()=>TE.game.simClock()))-frozen<1200);
     assert.equal(d2.claims,2);
+    if(process.argv.includes('--realtime')){
+      // A frozen renderer outlives the local check window, not the server lease.
+      const cdp=await d2.context.newCDPSession(p3);
+      const before=await p3.evaluate(()=>TE.game.simClock());
+      await cdp.send('Page.setWebLifecycleState',{state:'frozen'});
+      await new Promise(r=>setTimeout(r,13000));
+      await cdp.send('Page.setWebLifecycleState',{state:'active'});
+      await p3.bringToFront();await ready(p3);
+      await p3.waitForFunction(t=>TE.game.simClock()-t>12500,before);
+      assert.equal(d2.claims,2);
+    }
     await p3.click('#logoutBtn');
     await p3.waitForSelector('#authSubmit');
     assert(d2.closed);
     await waitLock(p);await waitLock(p2);
     const p4=await open(d2);await ready(p4);
     assert.equal(await p4.evaluate(()=>TE.game.state.coins),258);
-    await owner.query("update te_v5.leases set expires_at=clock_timestamp()-interval '1 second' where user_id=$1",[first.uid]);
+    await owner.query("update te_v8.leases set expires_at=clock_timestamp()-interval '1 second' where user_id=$1",[first.uid]);
     await p4.evaluate(()=>window.dispatchEvent(new Event('focus')));
     await p4.waitForFunction(()=>document.getElementById('sessionText')?.textContent.includes('истекла'));
     assert.equal(await p4.evaluate(()=>TE.Cloud.active()),false);
     assert.equal(d2.claims,3);
-    await owner.query('update game_saves set era=2,save_data=$1 where user_id=$2',[{era:2,state:{era:2,coins:258}}, first.uid]);
-    const legacy=await open(d2,false);
-    await legacy.waitForFunction(()=>document.querySelector('#authBusyText')?.textContent.includes('Скоро'));
-    assert.equal(await legacy.evaluate(()=>!!TE.game),false);
-    assert.equal(await legacy.locator('#authRetry').isVisible(),false);
-    assert.equal((await owner.query('select save_data from game_saves where user_id=$1',[first.uid])).rows[0].save_data.state.coins,258);
+    const town=await p4.evaluate(()=>{
+      const s=TE.game.snapshot();
+      s.state.era1Completed=true;
+      s.quests.i=s.step=TE.QUESTS.length;s.quests.done=TE.QUESTS.map(q=>q.id);
+      return s;
+    });
+    await owner.query('update game_saves set save_data=$1 where user_id=$2',[town,first.uid]);
+    const done=await open(d2,false);await ready(done);
+    await done.evaluate(async()=>{
+      const g=TE.game;
+      g.actions.completeMegaProject();g.debugCompleteStep();TE.Windows.open('tract');
+      const btn=[...document.querySelectorAll('#winRoot button')].find(b=>b.textContent.trim()==='Скоро');
+      if (!btn?.disabled || !g.state.era1Completed || g.state.era!==1 || g.dialogState.open ||
+        !await TE.Cloud.saveNow()) throw Error('Era 1 must stay playable');
+      TE.Windows.close();
+    });
+    await done.click('#logoutBtn');await done.waitForSelector('#authSubmit');
+    // Full town from check_release, not an invalid partial JSON fragment.
+    town.era=town.state.era=2;delete town.state.era1Completed;
+    Object.assign(town.state,{incomeMult:5,hqUpgraded:true,coal:37,coins:521});
+    town.state.techs.steam_cylinder=true;
+    town.buildings.push({type:'boiler',x:25,y:15,w:2,h:2,uid:++town.state._bid,level:1});
+    await owner.query('update game_saves set era=2,save_data=$1 where user_id=$2',[town,first.uid]);
+    const legacy=await open(d2);await ready(legacy);
+    await legacy.setViewportSize({width:393,height:852});
+    const traded=await legacy.evaluate(async()=>{
+      const g=TE.game,s=g.state,a=g.actions;
+      if(s.era!==2 || s.incomeMult!==5 || !s.hqUpgraded || !s.techs.steam_cylinder ||
+        !g.sel.hasBuilding('boiler') || s.coal!==37 || g.dialogState.open || document.querySelector('#sessionPanel'))
+        throw Error('legacy town blocked or altered');
+      a.completeMegaProject();a.completeRailMega();g.debugCompleteStep();
+      if(s.era!==2 || g.dialogState.open || s.coins!==521) throw Error('legacy advance');
+      a.buyCoal();
+      if(s.coal!==37+TE.STEAM.coalBuy.coal || s.coins!==521-TE.STEAM.coalBuy.coins ||
+        !await TE.Cloud.saveNow()) throw Error('legacy trade');
+      return [s.coins,s.coal];
+    });
+    await legacy.reload();await ready(legacy);
+    assert.deepEqual(await legacy.evaluate(()=>[TE.game.state.coins,TE.game.state.coal]),traded);
+    assert(await legacy.evaluate(()=>TE.game.state.era===2 && TE.game.sel.hasBuilding('boiler')));
+    await legacy.reload();await ready(legacy);
+    assert.deepEqual(await legacy.evaluate(()=>[TE.game.state.coins,TE.game.state.coal]),traded);
+    console.log('Delayed browser save fenced, completed Era 1 and Era 2 trade preserved across reloads');
     assert.deepEqual(errors,[]);
     console.log('Browser: login, persistence, frozen old tab, no dismiss/reclaim, offline, reconnect, logout, reopen and expiry OK');
   } finally { await browser.close(); }

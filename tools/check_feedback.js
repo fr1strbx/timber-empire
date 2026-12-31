@@ -43,11 +43,11 @@ function fixture({admin, staged}) {
     // An untrusted local role must not override the claim from the server.
     if (p==='/auth/v1/token') return reply({access_token:'mock', refresh_token:'mock',
       user:{id:uid,email:'fixture@example.invalid',app_metadata:{role:staged||admin?'admin':'tester'}}});
-    if (p==='/rest/v1/rpc/te_claim') {
+    if (p==='/rest/v1/rpc/te8_claim') {
       q.claims++;
       return reply({ok:true,user_id:uid,epoch:1,token:'fixture',feedback_id:feedback,admin,save_data:null});
     }
-    if (p==='/rest/v1/rpc/te_session') {
+    if (p==='/rest/v1/rpc/te8_session') {
       if (body.p_op==='heartbeat') q.events.push('heartbeat');
       return reply(q.live ? {ok:true} : {ok:false,reason:'stale'});
     }
@@ -72,7 +72,7 @@ function fixture({admin, staged}) {
       }
     }
     if (method!=='GET') {
-      if (staged) check(h.get('x-client-info')==='te-v5/'+feedback, 'missing write proof');
+      if (staged) check(h.get('x-client-info')==='te-v8/'+feedback, 'missing write proof');
       if (!q.live) { q.events.push('denied'); return denied(); }
     }
     if (p==='/rest/v1/feedback_reports') {
@@ -140,8 +140,8 @@ async function run(browser, admin) {
     await ctx.route('**/*',route=>{
       const url=route.request().url();
       const file=path.resolve(root,new URL(url).pathname.slice('/timber-empire/'.length)||'index.html');
-      if (stagedCloud && url.startsWith(site) && file===path.join(root,'js/cloud.js'))
-        return route.fulfill({body:stagedCloud,contentType:'application/javascript'});
+      if (stagedCloud && url.startsWith(site) && file===path.join(root,'index.html'))
+        return route.fulfill({body:stagedCloud,contentType:'text/html'});
       if (url.startsWith(site) && file.startsWith(root+path.sep)) return route.fulfill({path:file});
       errors.push('unexpected network request');
       return route.abort();
@@ -264,7 +264,7 @@ async function run(browser, admin) {
       window.dispatchEvent(new Event('focus'));
     });
     await p.keyboard.press('Escape');
-    assert.equal(await p.innerText('#sessionText'),'Вы вошли в другой сессии');
+    assert.equal(await p.innerText('#sessionText'),'Вы вошли под другой сессией');
     assert.equal(await p.locator('#sessionPanel button,#adminModal,#chatModal,#feedbackModal').count(),0);
     assert.equal(await p.evaluate(()=>TE.Cloud.active() || TE.Cloud.isAdmin()),false);
     assert.equal(await p.evaluate(()=>qa.claims),1);
