@@ -16,7 +16,7 @@ function fixture({storage = null, blocked, noAudio, reject} = {}) {
   const emit = (name, event = {}) => listeners[name](event);
   const add = (name, fn) => { listeners[name] = fn; };
   const node = () => ({connect(to){this.to=to;}, disconnect(){this.to=null;}});
-  const param = () => ({value:0, cancelAndHoldAtTime(){},
+  const param = () => ({value:0, cancelAndHoldAtTime(){}, cancelScheduledValues(){},
     setValueAtTime(value,at){this.value=value; this.at=at;},
     setTargetAtTime(value,start,tau){this.value=value; this.start=start; this.tau=tau;},
     linearRampToValueAtTime(value,end){this.value=value; this.end=end;}});
@@ -92,18 +92,18 @@ async function deterministic() {
   assert.equal(api.active(),true);
   assert.equal(sources.length,3);
   assert.deepEqual(sources.map(s=>!!s.loop),[false,true,true]);
-  assert.deepEqual(gains.slice(0,4).map(n=>n.gain.value),[.45,.35,.5,.55]);
-  assert.equal(sources[0].at,5);
-  assert.equal(sources[0].to.gain.at,5);
-  assert.equal(sources[0].to.gain.end,5.85);
-  assert.equal(sources[0].to.to.gain.value,.35);
+  assert.deepEqual(gains.slice(1,5).map(n=>n.gain.value),[.45,.35,.5,.55]);
+  assert.equal(sources[0].at,3);
+  assert.equal(gains[0].gain.at,3);
+  assert.equal(gains[0].gain.end,4.2);
+  assert.equal(sources[0].to.gain.value,.35);
   api.scene({river:2,forest:.23});
-  assert.deepEqual(sources.map(s=>s.to.gain.value),[1,.23,1]);
+  assert.deepEqual(sources.map(s=>s.to.gain.value),[.35,.23,1]);
   assert.equal(sources[2].to.gain.tau,.1);
   assert.equal(sources[2].to.gain.end,undefined);
   assert.equal(sources[1].to.gain.end,.18);
   api.scene({river:-1,forest:NaN});
-  assert.deepEqual(sources.map(s=>s.to.gain.value),[1,.23,0]);
+  assert.deepEqual(sources.map(s=>s.to.gain.value),[.35,.23,0]);
   for (const k of ['music','forest','__proto__','no']) assert.equal(api.cue(k),false);
   assert.equal(api.cue('axe',0),false);
   assert.equal(api.cue('axe',1,Infinity),false);
@@ -179,7 +179,7 @@ function rotation() {
   api.install({...bank, music:tracks});api.start();t.gesture();
   const orders=new Set(), gaps=new Set(), bins=[0,0,0,0,0,0];
   let prev=-1, ids='', start=sources[0].at;
-  assert.equal(start,5);
+  assert.equal(start,3);
   for (let n=0;n<3000;n++) {
     const source=n===0?sources[0]:sources.at(-1);
     const id=tracks.indexOf(source.buffer);
@@ -292,7 +292,7 @@ async function browserTest() {
         const timeout=setTimeout(()=>reject(Error('One-shot did not end')),3000);
         once.addEventListener('ended',()=>{clearTimeout(timeout);resolve();},{once:true});
       });
-      await new Promise(resolve=>setTimeout(resolve,550));
+      await new Promise(resolve=>setTimeout(resolve,4200));
       const pcm=new Float32Array(meter.fftSize);
       meter.getFloatTimeDomainData(pcm);
       const peak=Math.max(...pcm.map(Math.abs));

@@ -273,6 +273,9 @@ TE.Logistics = (function () {
     'no-chips': 'Ждёт щепы',
   };
 
+  // Обоз берёт два бревна сверх резерва при общем запасе от 18.
+  const exportMinimum = keep => Math.max(18, (keep || 0) + 2);
+
   // Дорога и поломка — красные. Нет сырья — жёлтое ожидание. Пункт и рынок работают без рабочего.
   function problemOf(map, state, b, logsReserved, network = roadNetwork(map)) {
     if (!b || !b.def) return null;
@@ -285,8 +288,13 @@ TE.Logistics = (function () {
       if (linkedToHub(map,b,network)) return null;
       return { ...pack('no-road','red'), text:'Соедини склад, штаб и мост одной дорогой. Разные стены здания не соединяют улицы.' };
     }
-    const tracked = crew || b.type === 'loading' || b.type === 'stone_market';
-    if (!tracked) return null;
+    if (b.type === 'loading' || b.type === 'stone_market') {
+      // Keep the logistics codes used by production. Trade waits are not alarms.
+      const need = b.type === 'loading' ? exportMinimum(logsReserved) : 25;
+      const code = !linkedToHub(map,b,network) ? 'no-road' : (state.logs || 0) < need ? 'no-logs' : 'ok';
+      return { code, blink:null, text:'', short:'' };
+    }
+    if (!crew) return null;
     if (!linkedToHub(map, b, network)) return pack('no-road', 'red');
     if ((b.type === 'pulp_mill' || b.type === 'rail_station') && !b.railOk) return pack('no-rail', 'red');   // railOk ставит main.js раз в секунду
     if (crew && !crewCount(b)) return pack('no-worker', 'red');
@@ -296,11 +304,7 @@ TE.Logistics = (function () {
     if (b.type === 'boiler' && !b.burning && !b.noLoad) return pack('no-fuel', 'yellow');
     if (TE.STEAM && TE.STEAM.consumers.includes(b.type) && !b.steamOk) return pack('no-steam', 'orange');
     const keep = logsReserved || 0;
-    if (b.type === 'loading') {
-      if ((state.logs || 0) < 18 || (state.logs || 0) - 2 < keep) return pack('no-logs', 'yellow');
-    } else if (b.type === 'stone_market') {
-      if ((state.logs || 0) < 25) return pack('no-logs', 'yellow');
-    } else if ((b.type === 'carpenter' || b.type === 'water_mill') && (state.logs || 0) - keep < 1) {
+    if ((b.type === 'carpenter' || b.type === 'water_mill') && (state.logs || 0) - keep < 1) {
       return pack('no-logs', 'yellow');
     }
     if (b.type === 'steam_mill' && (state.logs || 0) - keep < 3) return pack('no-logs', 'yellow');
@@ -364,5 +368,5 @@ TE.Logistics = (function () {
     return out.reverse();
   }
 
-  return { shortest, crewSlots, crewList, crewCount, crewArrived, isCrew, crewEff, isForestTile, isWalkTile, walkRoute, isPathTile, neighborsOf, roadTouches, pathBetween, planGuide, planClickPath, planRailPath, railPathBetween, planLinkPath, roadPathSteps, pathRoute, hub, linkedToHub, problemOf, ready, TEXT, SHORT, roadNetwork, planApproach };
+  return { shortest, crewSlots, crewList, crewCount, crewArrived, isCrew, crewEff, isForestTile, isWalkTile, walkRoute, isPathTile, neighborsOf, roadTouches, pathBetween, planGuide, planClickPath, planRailPath, railPathBetween, planLinkPath, roadPathSteps, pathRoute, hub, linkedToHub, exportMinimum, problemOf, ready, TEXT, SHORT, roadNetwork, planApproach };
 })();

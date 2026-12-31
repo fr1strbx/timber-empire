@@ -36,7 +36,7 @@ def verify(rev, *paths, revised=()):
 # V4 art, metadata and atmospheric geometry. Later road and gameplay changes
 # in the renderer are pinned separately against the reviewed V5 tree.
 verify(V4, 'assets/buildings', 'assets/ui/thumbs', 'assets/ui/thumbs.json',
-       'art/cohesion', 'art/manifest.json', 'js/environment.js', 'js/fog-worker.js')
+       'art/cohesion', 'art/manifest.json', 'js/fog-worker.js')
 # Only the 58 active frames are replaced. The motion tests cover the
 # additional views and mill atlas. Legacy character fallbacks remain pinned.
 motion = json.loads((ROOT / 'art/motion-runtime.json').read_text())
@@ -59,7 +59,15 @@ verify(LIVE, 'assets/audio', 'assets/ui/icons', 'assets/ui/guild', 'assets/ui/to
 config = git('show',V5+':js/config.js').decode().replace('«Проложить дорогу»','«Построить дорогу»')
 if config != (ROOT/'js/config.js').read_text():
     raise SystemExit('Unexpected balance or scenario change')
-verify('a73363e249ad7f9f54a506e680e2920a425dc078','js/cloud.js','js/windows/core.js','backend')
+verify('a73363e249ad7f9f54a506e680e2920a425dc078','js/cloud.js','backend')
+# Pin the two scoped exceptions to their new bytes. Only the front pier skips
+# the rock decal. Refused building actions keep their current window open.
+for path, expected in {
+    'js/environment.js': '4849d6fb87d7118f747bb82d378ace04f316e6ab596f58ea3ff316065e9aa22a',
+    'js/windows/core.js': '2e5be44ab0bf705c0a314f6c10e2374e1d5a5e56b80cffdb1b2e0126f27a6e12',
+}.items():
+    if sha256((ROOT/path).read_bytes()).hexdigest() != expected:
+        raise SystemExit('Unexpected changes to ' + path)
 html = (ROOT / 'index.html').read_text()
 for path in git('diff', '--name-only', LIVE, '--', '*.js', '*.css').decode().splitlines():
     if path.startswith('tools/') or path.startswith('art/'):

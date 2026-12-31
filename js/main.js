@@ -74,8 +74,12 @@
     if (/^Пороги/.test(msg)) return 'info';
     return 'error';
   }
+  let lastNotice = '';
   function showToast(msg, type, sub) {
     type = type || guessToastType(msg);
+    const notice = type === 'error' || type === 'info' ? [type, msg, sub].join('|') : '';
+    if (notice && notice === lastNotice && toastEl.classList.contains('is-on')) return;
+    lastNotice = notice;
     if (type === 'error') TE.soundscape?.reply('deny');
     let title = msg;
     if (sub == null) {
@@ -273,9 +277,15 @@
     if (!cost) return 'бесплатно';
     return Object.entries(cost).map(([k, v]) => `${v} ${resGen(k)}`).join(', ');
   }
+  // После «не хватает» у чисел на 1 (кроме 11) — единственное число.
+  const singleGen = {coins:'монеты', logs:'бревна', planks:'доски', sleepers:'шпалы'};
   // Чего именно не хватает: «8 бруса, 12 досок»
   function missingText(cost) {
-    return Object.entries(cost || {}).filter(([k, v]) => (state[k] || 0) < v).map(([k, v]) => `${v - (state[k] || 0)} ${resGen(k)}`).join(', ');
+    return Object.entries(cost || {}).filter(([k, v]) => (state[k] || 0) < v).map(([k, v]) => {
+      const n = v - (state[k] || 0);
+      const unit = n % 10 === 1 && n % 100 !== 11 && singleGen[k] || resGen(k);
+      return n.toLocaleString('ru-RU') + ' ' + unit;
+    }).join(', ');
   }
   // Монеты сами не копятся: до пункта их негде взять, после — их даёт продажа брёвен (обращение 8).
   function shortResourceHint(cost) {
@@ -744,7 +754,6 @@
   }
   function assignStaff(b) {
     if (!b || !b.def || !b.def.staffSlot || !map.buildings.includes(b)) return false;
-    stampBuilding(b);
     if (!isStaffAllowed(b.type)) { showTutorialLockToast(); return false; }
     if (crewCount(b) >= crewSlots(b)) {
       const one = crewSlots(b) === 1;
@@ -768,6 +777,7 @@
       if (score < best) { best = score; chosen = w; path = p; }
     }
     if (!chosen) { showToast('Нет дороги', 'error', 'Проложи дорогу от хижины этого рабочего до здания. Без дороги он не выйдет.'); return false; }
+    stampBuilding(b);
     const slot = {id:chosen.id,arrived:false};
     b.staffList.push(slot);
     if (chosen.carryAmount > 0) reserveAfterDelivery(chosen,b,slot);
@@ -1857,7 +1867,7 @@
     const allowed = isBuildAllowedByTutorial('road') && (!preIncome() || b.type === 'storage' || b.type === 'loading');
     const why = !allowed ? 'Дороги откроются по заданию Гордея.' :
       !path?.length ? 'Для дороги нет прохода. Освободи клетки между зданием и сетью.' :
-      !canAfford(cost) ? 'Не хватает: ' + missingText(cost) + '.' :
+      !canAfford(cost) ? 'Не хватает ' + missingText(cost) + '.' :
       isCoinSpendBlockedByTutorial(cost,'build','road') ? 'Оставь 35 монет на Погрузочный пункт.' : '';
     return {path,cost,why,manual:allowed && !exitActive()};
   }
@@ -2312,7 +2322,7 @@
     const blockMsg = isCoinSpendBlockedByTutorial(tech.cost, 'tech', id);
     if (blockMsg) { showToast('Отложи монеты на Погрузочный пункт', 'error', 'Оставь 35 {i:coins} на постройку Погрузочного пункта, чтобы не остаться без дохода.'); return; }
     if (!canAfford(tech.cost)) {
-      showToast(`Не хватает: ${missingText(tech.cost)}`, 'error', `«${tech.name}»: нужно ${formatCost(tech.cost)}.`);
+      showToast('Не хватает ' + missingText(tech.cost), 'error');
       return;
     }
     payCost(tech.cost);
@@ -2325,14 +2335,14 @@
 
   // ---- Торговля, улучшение Склада и сдача Мега-проекта ----
   function upgradeStorage() {
-    if (getActiveTutorialAllowed()) { showToast('Улучшение склада — в финале', 'info', 'Гордей откроет прокачку на последнем шаге эпохи.'); return; }
     const stBld = map.buildings.find(b => b.type === 'storage');
-    if (!stBld) { showToast('Сначала построй Склад древесины', 'error'); return; }
+    if (!stBld) { showToast('Сначала построй склад древесины', 'error'); return; }
+    if (getActiveTutorialAllowed()) { showToast('Улучшение склада откроется в последнем поручении Гордея', 'info'); return; }
     const nx = storageNext();
     if (!nx) { showToast('Склад на пределе эпохи', 'info'); return; }
     if (nx.lock) { showToast(`Склад ур. ${nx.level}: пока закрыто`, 'info', nx.lock); return; }
     const cost = nx.cost;
-    if (!canAfford(cost)) { showToast(`Не хватает: ${missingText(cost)}`, 'error', `Склад ур. ${nx.level}: нужно ${formatCost(cost)}.`); return; }
+    if (!canAfford(cost)) { showToast('Не хватает ' + missingText(cost), 'error'); return; }
     payCost(cost);
     state.storageLevel = nx.level;   // B-9: уровень склада помнится и после сноса/новой постройки
     state.storageUpgraded = true;
@@ -2501,11 +2511,10 @@
     if (!hasBuilding('loading')) { showToast('Нужен Погрузочный пункт', 'error'); return; }
     const loadBld = connectedBuilding('loading');
     if (!loadBld) {
-      const dock = map.buildings.find(b => b.type === 'loading');
-      showToast('Погрузочный пункт стоит', 'error', (dock && dock.problemText) || 'Проложи дорогу от пункта до штаба или склада.');
+      showToast('Нет дороги к погрузочному пункту', 'error', 'Соедини пункт с дорожной сетью склада или штаба.');
       return;
     }
-    if ((state[resKey] || 0) < qty) { showToast('Недостаточно товара на складе', 'error'); return; }
+    if ((state[resKey] || 0) < qty) { showToast('Не хватает ' + missingText({[resKey]: qty}), 'error'); return; }
     if (resKey === 'beams') {
       const reserved = beamsReserved();
       if (state.beams - qty < reserved) {
@@ -2529,19 +2538,34 @@
     return c;
   }
 
+  // Пункт отправляет обоз сам. Рынок ждёт решения игрока, даже при полном складе.
+  function tradeStatus(type, connected, keep = logsReserved()) {
+    if (!connected) return 'Нет дороги. Соедини здание с дорожной сетью склада или штаба.';
+    if (type === 'loading') {
+      const need = TE.Logistics.exportMinimum(keep);
+      if (state.logs >= need) return 'Обоз готов к автоматической отправке.';
+      return `Ждём брёвна · ${state.logs} из ${need}.` + (keep ? ` В резерве ${keep}.` : '');
+    }
+    if (!isTradeAllowedByTutorial()) return 'Сначала выполни поручение Гордея.';
+    if (!hasTech('stone_craft')) return 'Изучи «Каменное ремесло».';
+    return state.logs < 25 ? `Для обмена вручную нужно 25 брёвен. На складе ${state.logs}.`
+      : 'Партия готова. Нажми «Обменять» в Торговом дворе.';
+  }
+
   // Каменная гряда: Рынок камня, поставленный рядом с ней (canPlaceBuilding → nearStone), даёт +20% камня за бартер
   function stoneRidgeBonus() { return map.buildings.some(b => b.type === 'stone_market' && b.nearStone); }
   function barterOut(stoneOut) { return stoneRidgeBonus() ? Math.round(stoneOut * (1 + (TE.CONFIG.stoneRidgeBonus || 0.2))) : stoneOut; }
   function barterStone(logsQty, stoneOut) {
-    if (logsQty !== 25 || stoneOut !== 5 || !hasTech('stone_craft') || !isTradeAllowedByTutorial()) return;
+    if (logsQty !== 25 || stoneOut !== 5) return;
+    if (!isTradeAllowedByTutorial()) { showTutorialLockToast(); return; }
+    if (!hasTech('stone_craft')) { showToast('Сначала изучи «' + TE.TECHS.stone_craft.name + '»', 'error'); return; }
     if (!hasBuilding('stone_market')) { showToast('Построй Рынок камня', 'error'); return; }
     const mkt = connectedBuilding('stone_market');
     if (!mkt) {
-      const mkt0 = map.buildings.find(b => b.type === 'stone_market');
-      showToast('Рынок стоит', 'error', (mkt0 && mkt0.problemText) || 'Проложи дорогу до штаба или склада и набери 25 брёвен.');
+      showToast('Нет дороги к рынку', 'error', 'Соедини рынок с дорожной сетью склада или штаба.');
       return;
     }
-    if (state.logs < logsQty) { showToast(`Нужно ${logsQty} брёвен на складе`, 'error'); return; }
+    if (state.logs < logsQty) { showToast('Не хватает ' + missingText({logs: logsQty}), 'error'); return; }
     stoneOut = barterOut(stoneOut);
     state.logs -= logsQty;
     state.stone += stoneOut;
@@ -2622,7 +2646,9 @@
   function completeMegaProject() {
     if (!activeSession() || state.era !== 1 || state.era1Completed || dialogState.onFinish === arriveInCity) return;
     if (!canCompleteMega()) {
-      showToast('Тракт ещё не готов к выезду', 'error', `Нужны склад ${storageUpCap()}, питомник с 5 саженцами, обмен 250 брёвен и 5 клеток каменной мостовой.`);
+      const next = megaItems().find(item => item.cur < item.max);
+      if (TE.QUESTS[quests.i]?.goal.type !== 'mega') showTutorialLockToast();
+      else if (next) showToast('Тракт ещё не готов', 'info', next.name + ' · ' + next.cur + '/' + next.max);
       return;
     }
     if (TE.Windows && TE.Windows.isOpen()) TE.Windows.close();
@@ -2782,6 +2808,17 @@
     renderUI();
   });
 
+  // Только игровое условие. Кнопка остаётся в Tab-порядке и вызывает
+  // обычную команду с проверкой текущего состояния, без доверия к DOM.
+  const availability = ready => ready ? '' : ' data-unavailable aria-description="Нажми, чтобы узнать причину"';
+  const actionAttrs = (act, ready, id) =>
+    `data-act="${act}"` + (id ? ` data-id="${id}"` : '') + availability(ready);
+  const unreleased = d => (d.era || 1) > state.era || (d.phase || 0) > TE.ERA2_PHASE;
+  const canOfferUpgrade = nx => !!nx && !getActiveTutorialAllowed() && hasBuilding('storage') && !nx.lock && canAfford(nx.cost);
+  function canOfferStaff(b) {
+    return isStaffAllowed(b.type) && crewCount(b) < crewSlots(b) && r.workers.some(availableForShift) && TE.Logistics.linkedToHub(map, b);
+  }
+
   // ---- Карточки ----
   function buildCardInfo(id) {
     const def = TE.BUILDINGS[id];
@@ -2791,7 +2828,8 @@
     const afford = canAfford(cost);
     const count = id === 'road' ? state.dirtRoadCount : (id === 'stone_road' ? state.pavedRoadCount : countBuildings(id));
     const atMax = !!(def.maxCount && !def.isRoad && count >= def.maxCount);
-    return { id, def, cost, techOk, workerOk, afford, count, atMax };
+    const ready = !contentLock(def) && isBuildAllowedByTutorial(id) && !atMax && techOk && afford;
+    return { id, def, cost, techOk, workerOk, afford, count, atMax, ready };
   }
   function buildCardHTML(id, targets) {
     const c = buildCardInfo(id), def = c.def;
@@ -2799,15 +2837,16 @@
     const tutAllowed = isBuildAllowedByTutorial(id);
     const lock = contentLock(def);
     let st = (lock || !tutAllowed) ? 'locked' : (c.atMax ? 'locked' : (!c.techOk ? 'locked' : (!c.afford ? 'short' : 'ok')));
+    const attrs = actionAttrs('build', c.ready, id);
     let action;
-    // B-45: уже построенное здание — «Построено N», а не «По заданию позже»
-    if (lock) action = U.btn(phaseLockLabel(def), 'btn-primary', 'disabled', 'lock');
-    else if (!tutAllowed) action = (c.count > 0 && !def.isRoad) ? U.btn(def.maxCount > 1 ? `Построено ${c.count} из ${def.maxCount}` : 'Построено', 'btn-done', 'disabled', 'check') : U.btn('По заданию позже', 'btn-primary', 'disabled', 'lock');
-    else if (c.atMax) action = U.btn(`Лимит ${def.maxCount}`, 'btn-primary', 'disabled', 'lock');
-    else if (sel) action = U.btn('Ставь на карту', 'btn-primary is-active', `data-act="build" data-id="${id}"`, 'target');
-    else if (!c.techOk) action = U.btn(TE.TECHS[def.reqTech].name, 'btn-primary', 'disabled', 'lock');
-    else if (!c.afford) action = U.btn('Не хватает ресурсов', 'btn-primary', 'disabled');
-    else action = U.btn('Построить', 'btn-primary', `data-act="build" data-id="${id}"`);
+    if (lock) action = U.btn(phaseLockLabel(def), 'btn-primary', unreleased(def) ? 'disabled' : attrs, 'lock');
+    else if (!tutAllowed && c.count > 0 && !def.isRoad)
+      action = U.btn(def.maxCount > 1 ? `Построено ${c.count} из ${def.maxCount}` : 'Построено', 'btn-done', def.maxCount > c.count ? attrs : 'disabled', 'check');
+    else if (!tutAllowed) action = U.btn('По заданию позже', 'btn-primary', attrs, 'lock');
+    else if (c.atMax) action = U.btn(`Лимит ${def.maxCount}`, 'btn-primary', attrs, 'lock');
+    else if (sel && c.ready) action = U.btn('Ставь на карту', 'btn-primary is-active', attrs, 'target');
+    else if (!c.techOk) action = U.btn(TE.TECHS[def.reqTech].name, 'btn-primary', attrs, 'lock');
+    else action = U.btn('Построить', 'btn-primary', attrs);
     const cls = 'bcard paper' + (sel ? ' is-selected' : '') + (st === 'locked' ? ' is-locked' : '') + (st === 'short' ? ' is-short' : '') + (target ? ' is-target' : '');
     const meta = (id === 'road' && guideActive()) ? 'Бесплатно · только подсветка' : (BUILD_META[id] || '');
     const capNote = def.maxCount && !def.isRoad ? ` <span class="bcard-count">до ${def.maxCount}</span>` : '';
@@ -2829,12 +2868,12 @@
     const reqNames = (t.req || []).map(rId => TE.TECHS[rId].name).join(', ');
     const afford = canAfford(t.cost), target = targets.tech.has(id);
     const lock = !done && contentLock(t);
+    const attrs = actionAttrs('tech', !lock && tutAllowed && reqsMet && afford, id);
     const action = done ? U.btn('Изучено', 'btn-done', 'disabled', 'check')
-      : lock ? U.btn(phaseLockLabel(t), 'btn-primary', 'disabled', 'lock')
-      : !tutAllowed ? U.btn('По заданию позже', 'btn-primary', 'disabled', 'lock')
-      : !reqsMet ? U.btn(`Сначала: ${reqNames}`, 'btn-primary', 'disabled', 'lock')
-      : !afford ? U.btn('Не хватает ресурсов', 'btn-primary', 'disabled')
-      : U.btn('Изучить', 'btn-primary', `data-act="tech" data-id="${id}"`);
+      : lock ? U.btn(phaseLockLabel(t), 'btn-primary', unreleased(t) ? 'disabled' : attrs, 'lock')
+      : !tutAllowed ? U.btn('По заданию позже', 'btn-primary', attrs, 'lock')
+      : !reqsMet ? U.btn(`Сначала: ${reqNames}`, 'btn-primary', attrs, 'lock')
+      : U.btn('Изучить', 'btn-primary', attrs);
     const cls = 'tcard paper' + (done ? ' is-done' : '') + ((lock || !reqsMet || !tutAllowed) && !done ? ' is-locked' : '') + (target ? ' is-target' : '');
     return `<article class="${cls}" data-card="tech:${id}" data-tip="t:${id}">
       <div class="tcard-top"><span class="tcard-branch">${BRANCH_NAME[t.branch] || ''}</span>${target ? '<span class="bcard-flag">Задание</span>' : ''}</div>
@@ -2853,13 +2892,13 @@
       <h4 class="bcard-name"><span class="xcard-ico">${artHTML('loading')}</span>Погрузочный пункт <span class="pill${dock ? ' pill-ok' : ''}">${dock ? 'Есть дорога' : hasLoad ? 'Нет дороги' : 'Не построен'}</span></h4>
       <p class="bcard-desc">${dock ? 'Повозка сама вывозит излишки брёвен. Продай партию вручную, если монеты нужны сейчас.' : hasLoad ? 'Соедини пункт с сетью дорог.' : 'Построй Погрузочный пункт, чтобы продавать древесину в Город.'}</p>
       <div class="xcard-rows">
-        <div class="xrow">${U.cost({ logs: 10 })}${arrow}${U.cost({ coins: sellEarn(15) })}${U.btn('Продать', 'btn-primary btn-sm', sellLogsOk ? 'data-act="sell-logs"' : 'disabled', 'wagon')}</div>
-        <div class="xrow" ${beamKeep > 0 && state.beams - 5 < beamKeep ? `title="Резерв ${beamKeep} бруса на развитие"` : ''}>${U.cost({ beams: 5 })}${arrow}${U.cost({ coins: sellEarn(22) })}${U.btn('Продать', 'btn-primary btn-sm', sellBeamsOk ? 'data-act="sell-beams"' : 'disabled', 'wagon')}</div>
+        <div class="xrow">${U.cost({ logs: 10 })}${arrow}${U.cost({ coins: sellEarn(15) })}${U.btn('Продать', 'btn-primary btn-sm', actionAttrs('sell-logs', sellLogsOk), 'wagon')}</div>
+        <div class="xrow" ${beamKeep > 0 && state.beams - 5 < beamKeep ? `title="Резерв ${beamKeep} бруса на развитие"` : ''}>${U.cost({ beams: 5 })}${arrow}${U.cost({ coins: sellEarn(22) })}${U.btn('Продать', 'btn-primary btn-sm', actionAttrs('sell-beams', sellBeamsOk), 'wagon')}</div>
         ${beamKeep > 0 && state.beams - 5 < beamKeep ? `<span class="xnote">Брус в резерве: ${beamKeep} на развитие</span>` : ''}
       </div></article>`;
     const hasSt = hasBuilding('storage'), stNx = storageNext(), stMax = !stNx;
     const stGoal = state.era >= 2 ? (stNx ? stNx.cap : state.storageCap) : storageUpCap();
-    const stOk = hasSt && stNx && !stNx.lock && canAfford(stNx.cost);
+    const stOk = canOfferUpgrade(stNx);
     const stDesc = !hasSt ? 'Сначала построй Склад древесины в обучении.'
       : state.era < 2 ? `Условие эпохи №1: расширить склад до ${storageUpCap()} (кнопка в инфокарточке склада).`
       : `Уровень ${storageLvl()} из ${storageMaxLevel()}.${stNx ? ` Следующий — до ${stNx.cap}.${stNx.lock ? ' ' + stNx.lock : ''}` : ' Предел Эпохи 2.'}`;
@@ -2867,27 +2906,27 @@
       <h4 class="bcard-name"><span class="xcard-ico">${artHTML('storage')}</span>Склад древесины <span class="pill${stMax ? ' pill-ok' : ''}">${state.storageCap}/${stGoal}</span></h4>
       <p class="bcard-desc">${stDesc}</p>
       <div class="xrow">${stMax ? `<span class="i-ok"><b>Расширен до ${state.storageCap}</b></span>${U.btn('Готово', 'btn-done btn-sm', 'disabled', 'check')}`
-        : `${U.cost(stNx.cost, hasSt ? state : null)}${U.btn(stNx.lock ? 'Закрыто' : 'Расширить', 'btn-primary btn-sm', stOk ? 'data-act="upgrade-storage"' : 'disabled', hasSt && !stNx.lock ? 'arrow_up' : 'lock')}`}</div>
+        : `${U.cost(stNx.cost, hasSt ? state : null)}${U.btn('Расширить', 'btn-primary btn-sm', actionAttrs('upgrade-storage', stOk), hasSt && !stNx.lock ? 'arrow_up' : 'lock')}`}</div>
       </article>`;
     const hasM = hasBuilding('stone_market'), market = connectedBuilding('stone_market');
     const c3 = `<article class="xcard paper${hasM ? '' : ' is-locked'}${targets.trade.has('market') ? ' is-target' : ''}">
       <h4 class="bcard-name"><span class="xcard-ico">${artHTML('stone_market')}</span>Рынок камня <span class="pill${state.barteredLogs >= 250 ? ' pill-ok' : ''}">${state.barteredLogs}/250</span></h4>
       <p class="bcard-desc">${market ? 'Меняй брёвна на камень партиями — камень нужен для мостовой.' : hasM ? 'Соедини рынок с сетью дорог.' : `Сначала построй Рынок камня${hasTech('stone_craft') ? '' : ' (нужна технология «Каменное ремесло»)'}.`}</p>
-      <div class="xrow">${U.cost({ logs: 25 }, hasM ? state : null)}${arrow}${U.cost({ stone: barterOut(5) })}${U.btn('Обменять', 'btn-primary btn-sm', market && hasTech('stone_craft') && isTradeAllowedByTutorial() && state.logs >= 25 ? 'data-act="barter"' : 'disabled', hasM ? 'scales' : 'lock')}</div>
+      <div class="xrow">${U.cost({ logs: 25 }, hasM ? state : null)}${arrow}${U.cost({ stone: barterOut(5) })}${U.btn('Обменять', 'btn-primary btn-sm', actionAttrs('barter', market && hasTech('stone_craft') && isTradeAllowedByTutorial() && state.logs >= 25), hasM ? 'scales' : 'lock')}</div>
       </article>`;
     const mp = E1.megaProject, items = megaItems(), nDone = items.filter(i => i.cur >= i.max).length, ready = canCompleteMega(), won = state.era >= 2 || state.era1Completed;
     const c4 = `<article class="xcard paper mega${ready && !won ? ' is-ready' : ''}${won ? ' is-won' : ''}">
       <h4 class="bcard-name"><span class="xcard-ico">${U.I(won ? 'crown' : 'flag')}</span>${mp.name} <span class="pill pill-gold">Эпоха 1</span></h4>
       <ul class="mega-list">${items.map(i => `<li class="${i.cur >= i.max ? 'is-done' : ''}"><span class="q-check">${i.cur >= i.max ? U.I('check') : ''}</span>${i.short}<b>${Math.min(i.cur, i.max)}/${i.max}</b></li>`).join('')}</ul>
       <div class="bcard-act">${won ? U.btn(state.era >= 2 ? 'Обоз в Городе' : 'Скоро', 'btn-done', 'disabled', 'crown')
-        : U.btn(ready ? 'Выехать в Город' : `К выезду · готово ${nDone} из ${items.length}`, 'btn-gold', ready ? 'data-act="mega"' : 'disabled', 'wagon')}
+        : U.btn(ready ? 'Выехать в Город' : `К выезду · готово ${nDone} из ${items.length}`, 'btn-gold', actionAttrs('mega', ready), 'wagon')}
         ${U.btn('К тракту', 'btn-ghost btn-sm', 'data-act="open-window" data-win="tract"', 'door')}</div>
       </article>`;
     const cb = TE.STEAM.coalBuy;
     const c5 = state.era < 2 ? '' : `<article class="xcard paper">
       <h4 class="bcard-name"><span class="xcard-ico">${U.I('coal')}</span>Уголь для котлов <span class="pill">временно</span></h4>
       <p class="bcard-desc">До Промышленной биржи (Фаза 3) уголь покупают здесь. Котельная на угле питает 4 цеха, на щепе — 2.</p>
-      <div class="xrow">${U.cost({ coins: cb.coins }, state)}${arrow}${U.cost({ coal: cb.coal })}${U.btn('Купить', 'btn-primary btn-sm', state.coins >= cb.coins ? 'data-act="buy-coal"' : 'disabled', 'coal')}</div>
+      <div class="xrow">${U.cost({ coins: cb.coins }, state)}${arrow}${U.cost({ coal: cb.coal })}${U.btn('Купить', 'btn-primary btn-sm', actionAttrs('buy-coal', state.coins >= cb.coins), 'coal')}</div>
       </article>`;
     let c6 = '';
     if (state.era >= 2 && TE.ERA2_PHASE >= 2) {
@@ -2913,9 +2952,10 @@
   }
 
   tabBody.addEventListener('click', e => {
-    const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+    const el = e.target.closest('[data-act]'); if (!el || el.disabled || !activeSession()) return;
     const act = el.dataset.act, id = el.dataset.id;
-    if (act === 'build') { if (state.buildMode !== id) setBuildMode(id); }
+    if (act === 'upgrade-storage' && e.detail > 1) return;
+    if (act === 'build') { if (checkBuildStart(id) && state.buildMode !== id) setBuildMode(id); }
     else if (act === 'shovel') setBuildMode(state.buildMode === 'shovel' ? null : 'shovel');
     else if (act === 'tech') buyTech(id);
     else if (act === 'repair') repairSupply();
@@ -3131,10 +3171,11 @@
       row('Бонус порогов', b.nearRapids ? '<span class="i-ok">+20% активен</span>' : 'нет (ставь у порогов)');
       row('Доски на складе', `${state.planks} / ${state.storageCap}`);
     } else if (t === 'loading') {
-      row('Автоэкспорт', 'когда брёвен ≥ 18');
+      row('Автоэкспорт', tradeStatus(t, TE.Logistics.linkedToHub(map,b)));
       row('Обоз', `−2 бревна → +${exportEarn()} монет`);
       row('Партия вручную', `10 брёвен → ${sellEarn(15)} монет`);
     } else if (t === 'stone_market') {
+      row('Состояние', tradeStatus(t, TE.Logistics.linkedToHub(map,b)));
       row('Обмен', `25 брёвен → ${barterOut(5)} камня`);
       row('Обменяно', `${state.barteredLogs} / 250`);
       row('Камень', state.stone);
@@ -3206,31 +3247,31 @@
         roadBlock = `<div class="i-road-link"><span class="i-up-label">Дорога ${target} · ${path.length} кл.</span>${U.cost(cost,state)}</div>`;
       }
       if (why) roadBlock += `<p class="i-why">${U.I('info')}<span>${U.esc(why)}</span></p>`;
-      actions = U.btn('Построить дорогу','btn-primary','data-act="road-link"' + (why ? ' disabled' : ''),'road')
+      actions = U.btn('Построить дорогу','btn-primary',actionAttrs('road-link', !why),'road')
         + (manual ? U.btn('Вручную','btn-secondary','data-act="road-manual"','hammer') : '');
     }
     if (isStorage) {
       const nx = storageNext();
       if (!nx) extra = `<div class="i-max">${U.I('check')} Максимальная вместимость Эпохи ${state.era >= 2 ? 2 : 1}</div>`;
       else if (!getActiveTutorialAllowed()) {
-        const c = nx.cost, ok = !nx.lock && canAfford(c);
+        const c = nx.cost, ok = canOfferUpgrade(nx);
         const k = Object.keys(c).find(k => (state[k] || 0) < c[k]);
         const why = nx.lock || (ok ? '' : U.HELP[k] || '');
         extra = `<div class="i-upgrade"><span class="i-up-label">Улучшение до ${nx.cap} ед. · уровень ${nx.level}</span>${U.cost(c, state)}</div>
           ${why ? `<p class="i-why">${U.I(nx.lock ? 'lock' : 'info')}<span>${why}</span></p>` : ''}`;
-        actions = U.btn('Улучшить склад', 'btn-primary', ok ? 'data-act="upgrade-storage"' : 'disabled', 'arrow_up') + actions;
+        actions = U.btn('Улучшить склад', 'btn-primary', actionAttrs('upgrade-storage', ok), 'arrow_up') + actions;
       } else {
         extra = `<p class="i-why">${U.I('info')}<span>Прокачка до ${storageUpCap()} — на финальном шаге эпохи.</span></p>`;
       }
     } else if (b.type === 'boiler') {
       const cb = TE.STEAM.coalBuy;
       actions = U.btn(b.fuel === 'chips' ? 'Топить и углём' : 'Только щепа', 'btn-secondary', `data-act="boiler-fuel" data-mode="${b.fuel === 'chips' ? 'auto' : 'chips'}"`, 'chips')
-        + U.btn(`${cb.coal} угля за ${cb.coins}`, 'btn-secondary', state.coins >= cb.coins ? 'data-act="buy-coal"' : 'disabled', 'coal')
-        + U.btn('Строить ещё', 'btn-secondary', `data-act="build-more" data-id="boiler"`, 'hammer') + actions;
+        + U.btn(`${cb.coal} угля за ${cb.coins}`, 'btn-secondary', actionAttrs('buy-coal', state.coins >= cb.coins), 'coal')
+        + U.btn('Строить ещё', 'btn-secondary', actionAttrs('build-more', buildCardInfo(b.type).ready, b.type), 'hammer') + actions;
     } else if (b.type === 'steam_mill') {
       const sl = b.mode === 'sleepers';
-      actions = U.btn(sl ? 'Режим: доски' : 'Режим: шпалы', 'btn-secondary', hasTech('sleeper_treat') ? `data-act="mill-mode" data-mode="${sl ? 'planks' : 'sleepers'}"` : 'disabled title="Нужна «Шпалопропитка»"', sl ? 'planks' : 'sleepers')
-        + U.btn('Строить ещё', 'btn-secondary', `data-act="build-more" data-id="steam_mill"`, 'hammer') + actions;
+      actions = U.btn(sl ? 'Режим: доски' : 'Режим: шпалы', 'btn-secondary', actionAttrs('mill-mode', hasTech('sleeper_treat')) + ` data-mode="${sl ? 'planks' : 'sleepers'}"`, sl ? 'planks' : 'sleepers')
+        + U.btn('Строить ещё', 'btn-secondary', actionAttrs('build-more', buildCardInfo(b.type).ready, b.type), 'hammer') + actions;
     } else if (b.type === 'forester_hut' && canUpgradeHQ()) {
       const up = TE.ERAS[2].upgrades.forester_hut;
       extra = `<div class="i-upgrade"><span class="i-up-label">${up.name} · бесплатно</span>${U.cost({ coal: up.coal })}</div>
@@ -3239,23 +3280,23 @@
     } else if (b.type === 'loading' || b.type === 'stone_market') {
       // B-12: кнопки «Построить дорогу» / «Вручную» не затираются (раньше здесь было «actions =»)
       actions = U.btn(b.type === 'loading' ? 'Продать партию' : 'Обменять на камень', 'btn-secondary', 'data-act="open-trade"', 'scales')
-        + U.btn('Строить ещё', 'btn-secondary', `data-act="build-more" data-id="${b.type}"`, 'hammer') + actions;
+        + U.btn('Строить ещё', 'btn-secondary', actionAttrs('build-more', buildCardInfo(b.type).ready, b.type), 'hammer') + actions;
     } else if (b.def && b.def.maxCount > 1) {
-      actions = U.btn('Строить ещё', 'btn-secondary', `data-act="build-more" data-id="${b.type}"`, 'hammer') + actions;
+      actions = U.btn('Строить ещё', 'btn-secondary', actionAttrs('build-more', buildCardInfo(b.type).ready, b.type), 'hammer') + actions;
     }
     if (b.def && crewSlots(b) > 1) {
       const last = b.staffList[b.staffList.length - 1];
-      const staffBtn = (crewCount(b) < crewSlots(b) ? U.btn(`Привязать рабочего · ${crewCount(b)}/${crewSlots(b)}`, 'btn-primary', 'data-act="assign-staff"', 'workers') : '')
+      const staffBtn = (crewCount(b) < crewSlots(b) ? U.btn(`Привязать рабочего · ${crewCount(b)}/${crewSlots(b)}`, 'btn-primary', actionAttrs('assign-staff', canOfferStaff(b)), 'workers') : '')
         + (last ? U.btn(staffAction(last), 'btn-secondary', 'data-act="unassign-staff"', 'home') : '');
       actions = staffBtn + actions;
     } else if (b.def && b.def.staffSlot) {
       const staffBtn = b.staff
         ? U.btn(staffAction(b.staffList[0]), 'btn-secondary', 'data-act="unassign-staff"', 'home')
-        : U.btn('Привязать рабочего', 'btn-primary', 'data-act="assign-staff"', 'workers');
+        : U.btn('Привязать рабочего', 'btn-primary', actionAttrs('assign-staff', canOfferStaff(b)), 'workers');
       actions = staffBtn + actions;
     }
     if (b.type !== 'forester_hut') {
-      actions += U.btn('Снести', 'btn-danger', canDemolish(b) ? 'data-act="demolish"' : 'disabled title="Снос откроется, когда Гордей отпустит гильдию"', 'close');
+      actions += U.btn('Снести', 'btn-danger', actionAttrs('demolish', canDemolish(b)), 'close');
     }
     if (TE.Windows && TE.Windows.hasFor(b)) actions = U.btn(U.esc(TE.Windows.labelFor(b)), 'btn-gold', 'data-act="open-window" title="Двойной клик по зданию — то же самое"', 'door') + actions;
     const html = `<header class="i-head"><div class="i-art">${def.sprite ? `<img src="${thumb(r.getBuildingSpriteKey ? r.getBuildingSpriteKey(b) : def.sprite)}" alt="">` : U.I('house')}</div>
@@ -3299,8 +3340,9 @@
   }
   addEventListener('resize', () => { fitInfoCard(); fitQuestPanel(); });
   infoEl.addEventListener('click', e => {
-    const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+    const el = e.target.closest('[data-act]'); if (!el || el.disabled || !activeSession()) return;
     const act = el.dataset.act;
+    if (act === 'upgrade-storage' && e.detail > 1) return;
     if (act === 'close') selectBuilding(null);
     else if (act === 'upgrade-storage') { upgradeStorage(); renderInfoCard(); }
     else if (act === 'upgrade-hq') { upgradeHQ(); renderInfoCard(); }
@@ -3317,11 +3359,17 @@
     else if (act === 'road-manual') startManualRoad();
   });
   // «Строить ещё»: те же проверки, что и раньше в инфокарточке; используется и окнами
-  function buildMore(id) {
-    const c = buildCardInfo(id);
+  function checkBuildStart(id) {
+    const c = buildCardInfo(id), lock = contentLock(c.def);
+    if (lock) { showToast(lock, 'info'); return false; }
     if (!isBuildAllowedByTutorial(id)) { showTutorialLockToast(); return false; }
     if (c.atMax) { showToast(`Лимит: ${c.def.maxCount}`, 'error', `${c.def.name}: больше поставить нельзя.`); return false; }
-    if (!c.techOk || !c.afford) { showToast(`Не хватает: ${missingText(c.cost)}`, 'error'); return false; }
+    if (!c.techOk) { showToast('Сначала изучи «' + TE.TECHS[c.def.reqTech].name + '»', 'error'); return false; }
+    if (!c.afford) { showToast('Не хватает ' + missingText(c.cost), 'error'); return false; }
+    return true;
+  }
+  function buildMore(id) {
+    if (!checkBuildStart(id)) return false;
     openTab('build'); setBuildMode(id);
     return true;
   }
@@ -3427,12 +3475,10 @@
     const docks = map.buildings.filter(b => b.type === 'loading');
     const ready = docks.filter(b => isReady(b));
     const keep = logsReserved();
-    const rolling = ready.length && state.logs >= 18 && state.logs - 2 >= keep;
+    const rolling = ready.length && state.logs >= TE.Logistics.exportMinimum(keep);
     let wagon;
     if (!docks.length) wagon = coinRow(false, 'Обоз', 'Погрузочного пункта нет. Сами монеты не копятся — их привозит обоз из Города, когда пункт стоит и на складе есть брёвна.');
-    else if (rolling) wagon = coinRow(true, 'Обоз идёт', `Каждые 2,4 с каждый готовый пункт отдаёт 2 бревна и привозит <b>+${per}</b> монет. Готовых пунктов: ${ready.length}. Порог — 18 брёвен, сверх резерва ${keep || 0}.`);
-    else if (!ready.length) wagon = coinRow(false, 'Обоз стоит', `${U.esc(docks[0].problemText || 'Нет дороги до склада.')} Когда поедет — <b>+${per}</b> монет за рейс.`);
-    else wagon = coinRow(false, 'Обоз ждёт брёвна', `На складе ${Math.floor(state.logs)}${keep ? `, из них ${keep} в резерве` : ''}. Нужно 18 и ещё 2 сверх резерва. Рейс привезёт <b>+${per}</b> монет.`);
+    else wagon = coinRow(!!rolling, rolling ? 'Обоз готов' : 'Автоэкспорт', `${tradeStatus('loading',ready.length,keep)} Рейс — 2 бревна за <b>${per}</b> монет.`);
     const manual = ready.length
       ? coinRow(true, 'Продажа вручную', `Не сама: вкладка «Торговля и тракт». 10 брёвен → <b>${sellEarn(15)}</b> монет, 5 бруса → <b>${sellEarn(22)}</b> монет.`)
       : '';
@@ -3930,7 +3976,7 @@
         b.prodWorking = isReady(b) && !millHold() && state.logs - logKeep >= 1 && state.planks < state.storageCap;
         b.prodProgress = b.prodWorking ? cycleFrac : 0;
       } else if (b.type === 'loading') {
-        b.prodWorking = isReady(b) && state.logs >= 18 && state.logs - 2 >= logKeep;
+        b.prodWorking = isReady(b) && state.logs >= TE.Logistics.exportMinimum(logKeep);
         b.prodProgress = b.prodWorking ? cycleFrac : 0;
       } else if (b.type === 'nursery') {
         const hasStumps = map.tiles.some(t => t.obj === TE.OBJ.STUMP);
@@ -3951,7 +3997,7 @@
 
     // 1) Погрузочный пункт (Шаг 3): стоянка повозки ведёт стабильный экспорт излишков сырой древесины в Город
     for (const loadBld of map.buildings.filter(b => b.type === 'loading' && isReady(b))) {
-      if (state.logs >= 18 && state.logs - 2 >= logsReserved()) {
+      if (state.logs >= TE.Logistics.exportMinimum(logsReserved())) {
         state.logs -= 2;
         const earned = payInvoice('coins',exportEarn());
         state.coins += earned;
@@ -4126,7 +4172,7 @@
   function buyCoal() {
     const c = TE.STEAM.coalBuy;
     if (state.era < 2) return;
-    if (state.coins < c.coins) { showToast(`Не хватает: ${c.coins - state.coins} монет`, 'error', `Уголь: ${c.coins} монет за ${c.coal}.`); return; }
+    if (state.coins < c.coins) { showToast('Не хватает ' + missingText({coins:c.coins}), 'error'); return; }
     state.coins -= c.coins;
     state.coal = (state.coal || 0) + c.coal;
     showToast(`Куплено ${c.coal} угля`, 'success', 'Временная закупка до Промышленной биржи (Фаза 3).');
@@ -4190,7 +4236,7 @@
     const st = stationOf(), B = TE.STATION.batch;
     if (!B[key]) return;
     if (!stationReady(st)) { showToast('Станция стоит', 'error', (st && st.problemText) || 'Построй Ж/д станцию, привяжи машиниста и проложи рельсы до Склада.'); return; }
-    if ((state[key] || 0) < B[key]) { showToast(`Нужно ${B[key]} ${resGen(key)}`, 'error'); return; }
+    if ((state[key] || 0) < B[key]) { showToast('Не хватает ' + missingText({[key]:B[key]}), 'error'); return; }
     state[key] -= B[key];
     const earned = B[key] * unitPrice(key) * state.incomeMult;
     state.coins += earned;
@@ -4453,7 +4499,7 @@
     }
     const key = (TE.QUESTS[quests.i] || {}).id + ':' + id;
     if (arrowScrollFor !== key) { arrowScrollFor = key; card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
-    const live = card.querySelector('button:not([disabled])');
+    const live = card.querySelector('button:not([disabled],[data-unavailable],.bcard-shovel)');
     // B-26: кнопка неактивна — не «Нажми „Построить“», а чего не хватает
     if (!live) {
       const cost = String(id).startsWith('tech:') ? (TE.TECHS[String(id).slice(5)] || {}).cost : getBuildingCost(id);
@@ -4987,8 +5033,8 @@
   window.TE.game.sel = {
     countBuildings, hasBuilding, connectedBuilding, hasTech, workersFree, workersUsed, BLOCK_TEXT, activeCuttersCount, workshopWorkersUsed, workersFreeForBuilding, staffedCount,
     canDemolish, demolishBlockReason, isReady, isSendAllowed, cutterReady, roadOffer, staffAction, questGoal: () => { const q = TE.QUESTS[quests.i]; return q && q.goal ? q.goal.type : ''; },
-    logsReserved, logReserveNote, beamsReserved, nextMilestone, sellEarn, exportEarn, barterOut, stoneRidgeBonus,
-    canAfford, canCompleteMega, megaItems, questItems, buildCardInfo, countRoadTiles, formatCost, missingText, thumb, artHTML,
+    logsReserved, logReserveNote, beamsReserved, nextMilestone, sellEarn, exportEarn, tradeStatus, barterOut, stoneRidgeBonus,
+    availability, canOfferUpgrade, canOfferStaff, canAfford, canCompleteMega, megaItems, questItems, buildCardInfo, countRoadTiles, formatCost, missingText, thumb, artHTML,
     isBuildAllowedByTutorial, isTechAllowedByTutorial, isTradeAllowedByTutorial, selected: () => selected,
     canUpgradeHQ, buildingName, storageLvl, storageMaxLevel, storageNext, contentLock, crewSlots, crewCount, crewArrived,
     e2MilestoneItems, steamNurseryActive, megaItems2, canCompleteMega2, reserveFor, unitPrice, stationReady, stationCycleMs,

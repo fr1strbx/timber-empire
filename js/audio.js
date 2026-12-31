@@ -41,7 +41,8 @@ TE.audio = (function () {
     if (e.key === storageKey || e.key === null) apply(read(), false);
   });
 
-  let context, master, music, ambience, sfx;
+  let context, entrance, master, music, ambience, sfx;
+  let entranceAt = null;
   let active = false, unlocked = false, away = false, focused = document.hasFocus();
   let bank = null, pauseTimer, suspended = false, hasCues = false;
   const running = new Map(), voices = new Set(), last = new Map(), sequence = new Map();
@@ -92,7 +93,10 @@ TE.audio = (function () {
       limiter.attack.value = 0.002;
       limiter.release.value = 0.15;
       limiter.connect(context.destination);
-      master = gain(limiter);
+      // The entrance envelope belongs to the entire audible mix. Neither
+      // slider automation nor a focus change can overwrite its silence.
+      entrance = gain(limiter);
+      master = gain(entrance);
       music = gain(master, prefs.music / 100);
       ambience = gain(master, prefs.ambience / 100);
       sfx = gain(master, prefs.sfx / 100);
@@ -160,8 +164,8 @@ TE.audio = (function () {
       const source = turn.source = context.createBufferSource();
       source.buffer = buffer;
       const start = Math.max(context.currentTime, due);
-      if (!previous) {
-        // Independent of the settings bus so a slider or refocus cannot cancel it.
+      if (!previous && start > entranceAt) {
+        // A slow download or a music bus enabled later missed the shared fade.
         turn.intro = gain(music);
         turn.intro.gain.setValueAtTime(0, start);
         turn.intro.gain.linearRampToValueAtTime(1, start + 0.85);
@@ -204,7 +208,20 @@ TE.audio = (function () {
   function startLoops() {
     if (!enabled() || context.state !== 'running') return;
     // Begin the one-off lead-in on the first playable, unlocked audio frame.
-    due ??= context.currentTime + 5;
+    if (entranceAt === null) {
+      const now = context.currentTime;
+      entranceAt = now + 3;
+      const mixGain = entrance.gain;
+      mixGain.cancelScheduledValues(now);
+      mixGain.setValueAtTime(0, now);
+      mixGain.setValueAtTime(0, entranceAt);
+      // Approximate smoothstep with short, continuous sample-clock ramps.
+      for (let i = 1; i <= 12; i++) {
+        const t = i / 12;
+        mixGain.linearRampToValueAtTime(t * t * (3 - 2 * t), entranceAt + 1.2 * t);
+      }
+    }
+    due ??= entranceAt;
     if (files) {
       for (const key of ['music',...cues,...loops]) {
         if (files[key] && prefs[bus(key)] && !requested.has(key)) load(key, files[key], files);
@@ -357,6 +374,7 @@ TE.audio = (function () {
     active = false;
     sync();
     clearMusic();
+    entranceAt = null;
     clearLoops();
     sequence.clear();
     mix.river = mix.forest = 0;

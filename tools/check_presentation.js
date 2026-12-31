@@ -109,7 +109,11 @@ module.exports = async function presentation(art) {
     const calls=[],draw=ctx.drawImage;
     ctx.drawImage=function(im,...coords){calls.push([im,...coords]);};
     try { r.drawGhostSilhouette(b,b.def);r.drawBuildingGround(b);r.drawBuilding(b); } finally {ctx.drawImage=draw;}
-    check(calls.length>=3&&calls.slice(0,3).every(row=>row.slice(1).join()=== [rect.x,rect.y,rect.w,rect.h].join()),'ghost, shadow, art');
+    const frame=[rect.x,rect.y,rect.w,rect.h], k=rect.w/488;
+    // The open shed uses a separately registered contact shadow under its stone feet.
+    const contact=level===1?[rect.x+14*k,rect.y+90*k,464*k,371*k]:frame;
+    check(calls.length>=3 && calls[1][0]===r.buildingShadow(b) &&
+      [frame,contact,frame].every((target,i)=>calls[i].slice(1).join()===target.join()),'ghost, shadow, art '+level);
     check(!r.spriteHit(rect,{x:rect.x+1,y:rect.y+1})&&
       r.spriteHit(rect,{x:rect.x+rect.w*.5,y:rect.y+rect.h*.4}),'pick '+level);
   }

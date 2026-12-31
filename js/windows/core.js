@@ -155,13 +155,14 @@ TE.morph = function (el, html) {
       if (t) { W.setTab(t.dataset.wtab); return; }
       const a = e.target.closest('[data-wact]'); if (!a || a.disabled) return;
       const act = a.dataset.wact, arg = a.dataset.arg, c = W.ctx(W.cur.b), g = TE.game;
+      if (act === 'upgrade' && e.detail > 1) return;
       if (act === 'close') { W.close(); return; }
       if (act === 'open') { W.open(arg, arg === W.cur.id ? W.cur.b : (a.dataset.type ? g.map.buildings.find(b => b.type === a.dataset.type) : null), a.dataset.tab || null); return; }
       if (act === 'focus') { const b = W.cur.b; W.close(); g.actions.focusBuilding(b); return; }
-      if (act === 'build') { const id = arg; W.close(); if (!g.actions.buildMore(id)) return; return; }
+      if (act === 'build') { if (g.actions.buildMore(arg)) W.close(); return; }
       if (act === 'assign-staff') { g.actions.assignStaff(W.cur.b); W.refresh(); return; }
       if (act === 'unassign-staff') { g.actions.unassignStaff(W.cur.b); W.refresh(); return; }
-      if (act === 'demolish') { const b = W.cur.b; W.close(); g.actions.demolishBuilding(b); return; }
+      if (act === 'demolish') { g.actions.demolishBuilding(W.cur.b); return; }
       const fn = W.cur.def.actions && W.cur.def.actions[act];
       if (fn) { fn(c, arg, a); W.refresh(); }
     },

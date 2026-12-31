@@ -209,14 +209,30 @@ async function check() {
     motion={still,land,water,seam,maxDelta};
     expect(still===0 && land===0 && water>1000 && seam<300, 'motion '+JSON.stringify(motion));
     const calls=[], draw=g.drawImage.bind(g);
-    g.drawImage=(img,...args)=>{if(img===r.imgs.river_stones)calls.push(args);draw(img,...args);};
+    let foam=0;
+    g.drawImage=(img,...args)=>{
+      if(img===r.imgs.river_stones || img===r.imgs.rapids_0) calls.push(args);
+      if(img===r.imgs.river_wakes) foam++;
+      draw(img,...args);
+    };
     for(const part of map.tiles.filter(p=>p.obj===TE.OBJ.RAPIDS)) {
       const pos=r.toScreen(part.x+.5,part.y+.5);
       for(const t of [0,50,300,1030,22000]) env.rapids(pos.x,pos.y,part,t);
-      expect(calls.length===5 && calls.every(v=>String(v)===String(calls[0])), 'moving rock');
-      calls.length=0;
+      const pier=part.x===35 && part.y===20;
+      expect(foam===20 && calls.length===(pier?0:5) && calls.every(v=>String(v)===String(calls[0])), 'rapids '+[part.x,part.y]);
+      if (pier) {
+        const atlas=r.imgs.river_stones;
+        try {
+          r.imgs.river_stones=null;
+          env.rapids(pos.x,pos.y,part,700);
+          expect(foam===24 && !calls.length, 'pier fallback');
+        } finally {r.imgs.river_stones=atlas;}
+      }
+      calls.length=foam=0;
     }
   } finally { r.ctx=actual; Object.assign(r.cam,originalCamera); }
+  const pierMill=TE.canPlaceBuilding(map,fog,'water_mill',35,18);
+  expect(map.at(35,20).obj===TE.OBJ.RAPIDS && pierMill.ok && pierMill.nearRapids, 'front pier bonus');
   const mill = TE.canPlaceBuilding(map,fog,'water_mill',30,19);
   expect(mill.ok && mill.nearRapids && cfg.rapidsBonus===.2,'water mill');
   TE.placeBuilding(map,'water_mill',30,19,mill.nearRapids);

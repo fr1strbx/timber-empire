@@ -109,7 +109,8 @@ async function run(b) {
       [82,32,TE.riverY(32),1.6],[90,32,15,1.12],[96,32,15,1.12],[101,33,24,1.45],[135,33,24,1.45]];
     function pan(){
       const t=ac.currentTime-logAudio.music[0].time,i=stops.findIndex(a=>a[0]>t);
-      if(i<1)return;
+      if(i===0)return requestAnimationFrame(pan);
+      if(i<0)return;
       const a=stops[i-1],b=stops[i],q=.5-.5*Math.cos(Math.PI*(t-a[0])/(b[0]-a[0]));
       const mix=j=>a[j]+q*(b[j]-a[j]);
       r.centerOn(mix(1),mix(2));r.cam.zoom=g.zoom.target=mix(3);

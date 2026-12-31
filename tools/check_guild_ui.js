@@ -129,7 +129,11 @@ async function test(browser, [width,height,deviceScaleFactor]) {
     const hud='#resbar,.res,#quest,#qToggle,#zoomCtl,#cloudDock,#resetDock,#panel,'+dock+','+tabs;
     assert.equal(await p.locator('.res-val').count(),7);
     assert.match(await p.innerText('.res-logs .res-val'),/^15\s*\/20/);
-    assert(await p.isDisabled('[data-card=storage] button'));
+    const locked='[data-card=storage] button[data-unavailable]';
+    assert(await p.isEnabled(locked));
+    await click(locked);
+    assert.match(await p.innerText('#toast'), /поручение Гордея/);
+    assert.equal(await p.evaluate(()=>TE.game.state.buildMode), null);
     await inspect('build',hud,dock+','+tabs+',#qToggle');
     await click('.res-coins');
     await inspect('profit','#coinPop');

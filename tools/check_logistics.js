@@ -328,9 +328,14 @@ async function browserChecks() {
       return game.r.roadPreview;
     },g.snapshotGame());
     assert.deepEqual(pathKeys(cells),['25,13','24,13','23,13']);
-    assert(await road.isDisabled());assert.match(await road.innerText(),/Построить дорогу/);
+    assert(await road.isEnabled());assert.match(await road.innerText(),/Построить дорогу/);
+    assert.notEqual(await road.getAttribute('data-unavailable'),null);
+    await road.click();
+    assert.match(await page.innerText('#toast'),/Не хватает 1 монеты/);
+    assert.equal(await page.evaluate(()=>game.state.coins),5);
+    assert.deepEqual(pathKeys(await page.evaluate(()=>game.r.roadPreview)),pathKeys(cells));
     await page.evaluate(()=>{game.state.coins=6;game.selectBuilding(hut);tick(50);});
-    assert(await road.isEnabled());
+    assert.equal(await road.getAttribute('data-unavailable'),null);
     await page.click('#infoCard [data-act="open-window"]');
     await page.click('#winRoot [data-wact="road-link"]');
     await page.click('#winRoot .w-close');
@@ -376,6 +381,6 @@ async function browserChecks() {
       return [worker.carryAmount,worker.commute,unloaded,game.map.at(26,10).building.staffArrived];
     });
     assert.deepEqual(result,[0,'atJob',true,true]);assert.deepEqual(errors,[]);
-    console.log('Browser: login, disabled/active cost, card, management window, pointer upgrade, assignment, cancellation and mid-carry restore OK');
+    console.log('Browser: login, rejected/active cost, card, management window, pointer upgrade, assignment, cancellation and mid-carry restore OK');
   } finally {await browser.close();}
 }
