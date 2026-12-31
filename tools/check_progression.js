@@ -2,7 +2,7 @@
 // UI and wall-clock loop replaced in memory only. No account, network or save files.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const root = path.resolve(process.argv[2] || path.join(__dirname, '..'));
+const root = path.resolve((require.main===module && process.argv[2]) || path.join(__dirname, '..'));
 global.window = global;
 for (const file of ['config', 'rng', 'mapgen', 'fog', 'logistics']) require(path.join(root, 'js', file));
 const noop = () => {};
@@ -29,6 +29,8 @@ const create = Function('performance', 'return ' + source.slice(source.indexOf('
     upgradeStorage, refreshProblems, rerouteWorkers, ensureExitRoad, storageLinked, roadLinkPlan,
     layRoadLinkForBuilding, snapshotGame, restoreGame, checkQuest, activeCuttersCount,
     repairPlan, repairSupply, deliverCarriedLogs, logsReserved, canDemolish, shovelCheck, completeMegaProject,
+    roadOffer, clickRoadPlan, buildingNeedsRoadLink, workerStartTiles, validDelivery, cutterReady,
+    background(ms) { advanceSim(simLast+ms,50,'bgSteps'); },
     debugCompleteStep, debugArrive, setSimScale, sellEarn, exportEarn, bridgeRoads,
     finishDialog: () => dialogState.onFinish?.(),
     step() { simLast += 50; stepSimulation(simLast); }
@@ -265,6 +267,10 @@ async function regressions(saves) {
     g.deliverCarriedLogs(worker);assert.equal(worker.carryAmount,carried);
     g.sellOrder('logs',10,15);
     const logs=s.logs;
+    g.deliverCarriedLogs(worker); // still on the far bank
+    assert.equal(s.logs,logs);assert.equal(worker.carryAmount,carried);
+    const depot=g.b('storage');
+    worker.x=depot.x+1;worker.y=depot.y+1;
     g.deliverCarriedLogs(worker);g.deliverCarriedLogs(worker);
     assert.equal(s.logs,logs+carried);assert.equal(worker.carryAmount,0);
   }
@@ -306,7 +312,8 @@ async function regressions(saves) {
   console.log('OK: stale/invalid jobs, cut roads, exhausted trees, storage, trade inputs, demolition, advances and save round trips');
 }
 
-(async()=>{
+module.exports = {fixture};
+if (require.main===module) (async()=>{
   const saves=await journey('ordinary');
   await regressions(saves);
   await journey('efficient');

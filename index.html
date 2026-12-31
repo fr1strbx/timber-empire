@@ -18,9 +18,9 @@
 </style>
 <!-- Интерфейс: вариант A «Дерево и пергамент». Шрифты OFL встроены (css/fonts.css), иконки — js/icons_data.js -->
 <link rel="stylesheet" href="css/fonts.css?v=20261207-e2p2">
-<link rel="stylesheet" href="css/ui.css?v=153380c49beb">
+<link rel="stylesheet" href="css/ui.css?v=e22702a28ca3">
 <link rel="stylesheet" href="css/cloud.css?v=491add57724d">
-<link rel="stylesheet" href="css/guild.css?v=1403c283b164">
+<link rel="stylesheet" href="css/guild.css?v=5251845e7f1f">
 <link rel="stylesheet" href="css/audio-settings.css?v=8ad707b4a588">
 </head><body>
 <!-- Экран загрузки: виден с первого кадра, пока грузятся assets_data.js и скрипты; js/cloud.js превращает его в окно входа и убирает после первого кадра игры -->
@@ -41,19 +41,21 @@
 </div>
 
 <!-- Поручение гильдии -->
-<section id="quest" class="paper">
-  <header class="q-head">
-    <span class="q-badge" data-iconize>{i:scroll} Поручение гильдии</span>
-    <span id="qStep" class="q-step"></span>
-    <button id="qToggle" class="icon-btn" title="Свернуть поручение"></button>
-  </header>
-  <h3 id="qTitle" class="q-title"></h3>
-  <p id="qHint" class="q-hint"></p>
-  <ul id="qList" class="q-list"></ul>
-  <div id="qReward" class="q-reward"></div>
-  <div class="q-actions">
-    <button id="qReplayDialog" class="btn btn-secondary btn-sm" title="Открыть наставление мастера Гордея" data-iconize>{i:chat} Слово Гордея</button>
-    <button id="qDebug" class="btn btn-debug btn-sm" hidden title="Отладка: мгновенно выполнить текущий шаг обучения" data-iconize>{i:skip} Пропустить шаг</button>
+<section id="quest" aria-label="Поручение гильдии">
+  <button type="button" id="qToggle" aria-controls="questBody" aria-expanded="true" title="Свернуть поручение" data-iconize>{i:scroll}{i:chevron_right}</button>
+  <div id="questBody" class="paper">
+    <header class="q-head">
+      <span class="q-badge" data-iconize>{i:scroll} Поручение гильдии</span>
+      <span id="qStep" class="q-step"></span>
+    </header>
+    <h3 id="qTitle" class="q-title"></h3>
+    <p id="qHint" class="q-hint"></p>
+    <ul id="qList" class="q-list"></ul>
+    <div id="qReward" class="q-reward"></div>
+    <div class="q-actions">
+      <button id="qReplayDialog" class="btn btn-secondary btn-sm" title="Открыть наставление мастера Гордея" data-iconize>{i:chat} Слово Гордея</button>
+      <button id="qDebug" class="btn btn-debug btn-sm" hidden title="Отладка: мгновенно выполнить текущий шаг обучения" data-iconize>{i:skip} Пропустить шаг</button>
+    </div>
   </div>
 </section>
 
@@ -109,25 +111,25 @@
   <div id="tabBody" class="p-body"></div>
 </section>
 
-<script src="assets_data.js?v=b483663511cf"></script>
+<script src="assets_data.js?v=295289e818ea"></script>
 <script src="js/icons_data.js?v=e1e9d51788f6"></script>
-<script src="js/config.js?v=7c72560bedbb"></script>
+<script src="js/config.js?v=e023977a5cea"></script>
 <script src="js/rng.js?v=20261207-e2p2"></script>
 <script src="js/mapgen.js?v=20261207-e2p2"></script>
 <script src="js/fog.js?v=20261207-e2p2"></script>
 <script src="js/assets.js?v=iso-art-v2"></script>
 <script src="js/environment.js?v=292dcf2df6f8"></script>
-<script src="js/render.js?v=1c6e82146db2"></script>
+<script src="js/render.js?v=314ea2b2f7cc"></script>
 <script src="js/ui.js?v=20261220-coins"></script>
 <script src="js/windows/widgets.js?v=20261207-e2p2"></script>
 <script src="js/windows/core.js?v=fd744ac12298"></script>
-<script src="js/windows/defs.js?v=e2cbd0b9655f"></script>
-<script src="js/logistics.js?v=827703f44a6f"></script>
+<script src="js/windows/defs.js?v=76b753b89814"></script>
+<script src="js/logistics.js?v=670fd540d4a4"></script>
 <!-- Вход, облачное сохранение, обращения, панель Admin (Supabase) — до main.js -->
 <script src="js/cloud.js?v=7248927c78bf"></script>
 <script src="js/audio-files.js?v=09378ea62baf"></script>
-<script src="js/audio.js?v=b7a1514a9a5e"></script>
-<script src="js/soundscape.js?v=f76e19dd8f24"></script>
+<script src="js/audio.js?v=4cbbe4d11e7e"></script>
+<script src="js/soundscape.js?v=b0e80624fb55"></script>
 <script src="js/audio-settings.js?v=726d3b271a15"></script>
-<script src="js/main.js?v=ae587a4c90a1"></script>
+<script src="js/main.js?v=8e2eb0af1e79"></script>
 </body></html>

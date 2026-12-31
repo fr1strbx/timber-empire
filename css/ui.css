@@ -132,9 +132,13 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 .z-val:hover { background: rgba(255,225,180,.12); }
 
 /* ===== Поручение ===== */
-#quest { position: fixed; z-index: 15; right: 10.5px; top: 73px; width: 292.5px; padding: 10.5px 12px; overflow-x: hidden; transition: transform .28s cubic-bezier(.22,1,.36,1), box-shadow .28s ease; }
-#quest::before { content: ''; position: absolute; left: -2px; right: -2px; top: -7px; height: 10.5px; border-radius: 5px;
-  background: linear-gradient(180deg, #a0703c, #6a4220); border: 1.5px solid var(--oak-edge); }
+#quest { --edge:10.5px; position:fixed; z-index:15; right:var(--edge); top:73px; width:292.5px }
+#quest.motion { transition:transform .34s cubic-bezier(.22,.82,.25,1) }
+#questBody { position:relative; padding:10.5px 12px; overflow:auto; overscroll-behavior:contain }
+#quest.is-collapsed { transform:translateX(calc(100% + var(--edge) + 6px)) }
+#quest.is-collapsed #questBody { visibility:hidden }
+#quest.motion.is-collapsed #questBody { transition:visibility 0s .34s }
+#questBody::before { content:''; position:absolute }
 .q-head { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
 .q-badge { display: inline-flex; align-items: center; gap: 4.5px; font-weight: 800; font-size: 11px; color: var(--wax); }
 .q-badge .ico { width: 14px; height: 14px; vertical-align: 0; }
@@ -159,11 +163,7 @@ kbd { display: inline-block; min-width: 22.5px; padding: 2.5px 6px 2px; border-r
 .q-reward .ico { width: 14px; height: 14px; vertical-align: 0; }
 .q-actions { display: flex; gap: 7px; margin-top: 8.5px; align-items: center; }
 .q-actions .btn-debug { margin-left: auto; }
-#quest.is-collapsed .q-hint, #quest.is-collapsed .q-reward, #quest.is-collapsed #qReplayDialog { display: none; }
-/* Временно (до команды убрать): «Пропустить шаг» видна и в свёрнутом журнале */
-#quest.is-collapsed .q-actions { margin-top: 5px; }
-#quest.is-collapsed .q-list { gap: 4.5px; } #quest.is-collapsed .q-item { font-size: 11.5px; }
-#quest.is-flash { animation: qFlash 1.2s ease; }
+#quest:not(.is-collapsed).is-flash #questBody { animation: qFlash 1.2s ease; }
 /* Задание на выбор (2026-11-29): кнопка на всю ширину, текст переносится, награда отдельной строкой */
 .q-choice { display: block; }
 .q-choice-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-width: 0; white-space: normal; text-align: left; line-height: 1.25; padding: 7px 10px; font-size: 12px; }
@@ -576,6 +576,6 @@ body.has-window #toast { top: auto; bottom: 12px; }
   .rb-brand { display: none; }
   #resbar { gap: 3px; padding-left: 8px; padding-right: 6px; } .rb-group { gap: 2px; } .rb-group + .rb-group { padding-left: 3px; }
   .res { padding-right: 4px; }
-  #quest { width: min(261px, calc(100vw - 110px)); }
+  #quest { width: min(261px, calc(100vw - 124px)); }
   .win > footer { flex-wrap: wrap; }
 }

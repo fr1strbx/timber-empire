@@ -71,6 +71,14 @@ TE.audio = (function () {
     }
     param.linearRampToValueAtTime(target, now + duration);
   }
+  // A new linear ramp after cancelAndHoldAtTime can momentarily reset a
+  // playing river to zero in Chromium. Keep the river on one automation type
+  // from launch through resume. Each target starts at the actual sample-clock
+  // gain, including during a quick reversal or a long frame.
+  function setBed(name, volume, duration) {
+    if (name === 'river') volume.gain.setTargetAtTime(mix.river, context.currentTime, .1);
+    else fade(volume, mix[name], duration);
+  }
   function open() {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return false;
@@ -99,10 +107,10 @@ TE.audio = (function () {
     for (const name of ['forest','river']) {
       const value = name === 'river' ? river : forest;
       if (!Number.isFinite(value)) continue;
-      const next = Math.round(clamp(value, 0, 1) * 1000) / 1000;
+      const next = name === 'river' ? clamp(value, 0, 1) : Math.round(clamp(value, 0, 1) * 1000) / 1000;
       if (mix[name] === next) continue;
       mix[name] = next;
-      if (running.has(name) && enabled()) fade(running.get(name).volume, next, 0.18);
+      if (running.has(name) && enabled()) setBed(name, running.get(name).volume, 0.18);
     }
   }
   // Keep only compressed music between plays. Decode a single track during
@@ -193,7 +201,7 @@ TE.audio = (function () {
       source.connect(volume);
       running.set(name, {source, volume});
       source.start();
-      fade(volume, mix[name], 0.55);
+      setBed(name, volume, 0.55);
     }
   }
   function clearLoops(next) {
@@ -287,7 +295,7 @@ TE.audio = (function () {
     fade(ambience, prefs.ambience / 100);
     fade(sfx, prefs.sfx / 100);
     for (const [name, track] of running) {
-      fade(track.volume, mix[name], 0.32);
+      setBed(name, track.volume, 0.32);
     }
     // Resume also after a just-requested suspend, even before its promise settles.
     if (suspended || context.state !== 'running') {

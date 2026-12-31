@@ -112,3 +112,20 @@ for(const [x,z] of [[22.5,1.6],[22.5,1],[22.5,.3],[25,1.6],[42,1.6]]) {
 }
 assert(axe[0]>axe[1] && axe[1]>axe[2] && axe[2]<.02 && axe[3]<axe[0] && axe[4]===0);
 console.log('River continuous strip, sliver, both banks, visibility, pan without retrigger passed. Axe near/normal/overview/side/offscreen:',axe);
+
+// A moving camera must update the existing water voice between forest scans.
+// One second at 100 Hz stresses the upper bound without relying on wall timers.
+r.workers.length=0;
+aim(22.5,22.5,1.6);
+const startCount=scenes.length, startHits=hits.length;
+for (let i=1;i<=100;i++) {
+  Object.assign(r.cam,r.toScreen(22.5,22.5+i*.065));
+  tick(600+i*10,wall+10);
+}
+const changes=scenes.slice(startCount);
+const moving=changes.filter((s,i)=>!i||s.river!==changes[i-1].river);
+const trees=changes.filter(s=>s.forest!==undefined);
+assert(trees.length===11 && moving.length>15 && moving.length<=30);
+assert(changes.every((s,i)=>!i||s.river<=changes[i-1].river));
+assert.equal(hits.length,startHits);
+console.log('Pan / 1 sec: river level changes, forest scans', moving.length,trees.length);

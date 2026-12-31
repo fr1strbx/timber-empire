@@ -148,10 +148,23 @@ def main():
     require(changed == set(release) and not changed.intersection(allowed), 'release key coverage')
     allowed.update(release)
     added += 1
+    motion = json.loads((ROOT / 'art/motion-runtime.json').read_text(), object_pairs_hook=unique)
+    poses = {f'worker2_{action}_{side}_{frame}'
+             for action, n in [('carry', 6), ('walk', 6), ('plant', 3), ('chop', 5)]
+             for side in (['front','back'] if action == 'chop' else ['front','back','sw','nw'])
+             for frame in range(6 if side in ('sw','nw') else n)}
+    poses.update(f'worker2_{action}_{side}' for action in ['hold','idle'] for side in ['front','back'])
+    require(set(motion) == poses | {'mill_pitch'} and len(poses) == 80, 'motion key coverage')
+    for key in poses:
+        require(motion[key]['size'] == [168,192] and motion[key]['alpha'] == [0,255], key)
+    require(motion['mill_pitch']['size'] == [1600,864], 'wheel atlas')
+    changed.update(poses)
+    allowed.update(motion)
+    added += 23
     if args.baseline:
         previous = original('assets/inventory.tsv', PREVIOUS).decode().splitlines()
         current = (ROOT / 'assets/inventory.tsv').read_text().splitlines()
-        require(len(current) == len(previous) + 1 and current[-1].split('\t')[0] == 'road_corners', 'registry length')
+        require(len(current) == len(previous) + 24 and current[len(previous)].split('\t')[0] == 'road_corners', 'registry length')
         for i, line in enumerate(previous):
             fields = line.split('\t')
             if fields[0] in changed and fields[-1] != 'superseded':

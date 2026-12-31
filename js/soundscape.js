@@ -5,7 +5,8 @@ TE.soundscape = (() => {
   'use strict';
   const audio = TE.audio;
   let lastInteraction = -Infinity, lastFeedback = -Infinity;
-  let nextLandscape = 0, nextChop = 0;
+  let nextLandscape = 0, nextRiver = 0, nextChop = 0;
+  let lastRiver = 0, riverCamera;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let phase = new WeakMap(), watching = false;
 
@@ -133,8 +134,7 @@ TE.soundscape = (() => {
     return .38*strongest*focus*focus;
   }
 
-  function landscape(r) {
-    const ear = listener(r);
+  function forestLevel(r, ear) {
     let trees = 0, open = 0;
     for (const t of r.map.tiles) {
       if (Math.abs(t.x+.5-ear.x)>9 || Math.abs(t.y+.5-ear.y)>9 || r.fog.get(t.x,t.y)!==2) continue;
@@ -143,21 +143,35 @@ TE.soundscape = (() => {
       open=Math.max(open,p.level);
       if (t.obj===TE.OBJ.TREE || t.obj===TE.OBJ.RARE_TREE) trees=Math.max(trees,p.level);
     }
-    const forest=.085*open+.285*trees*smooth((r.cam.zoom-.3)/1.3);
-    audio.scene({forest,river:riverLevel(r,ear)});
+    return .085*open+.285*trees*smooth((r.cam.zoom-.3)/1.3);
+  }
+
+  function landscape(r, wall) {
+    // Follow pan and zoom at up to 30 Hz without increasing the forest scan
+    // rate. A static view still checks changes in visibility and viewport.
+    const trees = wall >= nextLandscape;
+    const {x, y, zoom} = r.cam;
+    const water = wall >= nextRiver && (trees || !riverCamera ||
+      riverCamera.x !== x || riverCamera.y !== y || riverCamera.zoom !== zoom);
+    if (!trees && !water) return;
+    const ear = listener(r);
+    if (water) {
+      nextRiver = wall + 1000/30;
+      riverCamera = {x, y, zoom};
+      lastRiver = riverLevel(r,ear);
+    }
+    if (trees) nextLandscape = wall + 90;
+    audio.scene({river:lastRiver, forest:trees ? forestLevel(r,ear) : undefined});
   }
 
   function frame(r, sim, wall) {
     if (!audio.active()) {
-      nextLandscape = 0;
+      nextLandscape = nextRiver = 0;
       if (watching) { phase = new WeakMap(); watching = false; }
       return;
     }
     audio.updateSpatial();
-    if (wall >= nextLandscape) {
-      nextLandscape = wall + 90;
-      landscape(r);
-    }
+    landscape(r,wall);
     if (reduced?.matches) {
       if (watching) { phase = new WeakMap(); watching = false; }
       return;

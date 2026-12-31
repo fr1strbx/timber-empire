@@ -1,7 +1,5 @@
 // Рендер: изометрия, камера, слои. Не меняет данные карты.
 // Статика (земля, река, края острова) и облака тумана кэшируются в offscreen-канвасы.
-// Кадры worker2_carry_back_N, которые рисуются зеркально, чтобы бревно и корпус смотрели в одну сторону во всём цикле (t64u)
-const CARRY_BACK_FLIP = { 0: true, 2: true, 3: true, 5: true };
 TE.Renderer = class {
   constructor(canvas, map, fog, imgs, cfg) {
     Object.assign(this, { canvas, map, fog, imgs, cfg }); this.ctx = canvas.getContext('2d');
@@ -788,7 +786,45 @@ TE.Renderer = class {
     ctx.restore();
   }
 
+  // One rendered pitch of the eight-spoke wheel. Integrate rotor speed exactly
+  // between frames. Neither camera motion nor an idle spell resets its phase.
+  updateMillWheel(b, now) {
+    const atlas = this.imgs.mill_pitch, still = this.imgs.water_mill;
+    if (!atlas?.naturalWidth || !still?.naturalWidth) return;
+    this._millWheels ||= new WeakMap();
+    let m = this._millWheels.get(b);
+    if (!m) {
+      if (!b.prodWorking) return;
+      m = {time:now, phase:0, speed:0, frame:0};
+      this._millWheels.set(b, m);
+    }
+    const dt = Math.max(0, now - m.time), target = b.prodWorking ? 1 : 0;
+    m.time = now;
+    if (!dt || (!target && !m.speed)) return;
+    const tau = target ? 260 : 185;
+    const delta = (target - m.speed) * -Math.expm1(-dt / tau);
+    m.phase = (m.phase + (target * dt - tau * delta) / 1200) % 1;
+    m.speed += delta;
+    if (!target && m.speed < .003) m.speed = 0;
+    const frame = Math.floor(32 * m.phase);
+    if (frame === m.frame) return;
+    if (!m.sprite) {
+      m.sprite = document.createElement('canvas');
+      m.sprite.teKey = still.teKey;
+      m.sprite.width = still.width;
+      m.sprite.height = still.height;
+      m.sprite.getContext('2d').drawImage(still, 0, 0);
+    }
+    // Replace, never superimpose. Transparent gaps between buckets also
+    // replace the baked pixels in the worker occlusion and picking surface.
+    const ctx = m.sprite.getContext('2d');
+    ctx.clearRect(16, 212, 200, 216);
+    ctx.drawImage(atlas, frame % 8 * 200, (frame >> 3) * 216, 200, 216, 16, 212, 200, 216);
+    m.frame = frame;
+  }
+
   drawBuilding(b, now = 0) {
+    if (b.type === 'water_mill') this.updateMillWheel(b, now);
     const ctx = this.ctx;
     const foot = this.footprint(b.x, b.y, b.w, b.h);
     const { T, R, B, L, cx } = foot;
@@ -838,7 +874,7 @@ TE.Renderer = class {
       const why = b.problemShort || (b.problemBlink === 'yellow' ? 'Простаивает: нет сырья' : 'Простаивает');
       this.label(cx, T.y - 16, why, 12, b.problemBlink === 'yellow' ? '#ffe066' : orange ? '#ffc078' : '#ffb4a8', orange ? 'steam' : 'warning');
     } else if (b.problemCode === 'en-route') {
-      this.label(cx, T.y - 16, 'В пути', 13, '#d6ecff', 'clock');
+      this.label(cx, T.y - 16, b.problemShort || 'В пути', 13, '#d6ecff', 'clock');
     }
     if (b.exitBlock) this.label(cx, T.y - 34, 'Снеси: нет места для тракта', 12, '#ffb4a8', 'close');
     (this._badges || (this._badges = [])).push([b, cx, B.y]); // значок «внутри рабочий» рисуется поверх всех зданий (п. 3.7)
@@ -880,7 +916,7 @@ TE.Renderer = class {
     ctx.save();
     tiles.forEach((t, i) => {
       const tile = this.map.at(t.x, t.y);
-      const done = tile && (TE.isRoadObj(tile.obj));
+      const done = tile && (this.guideKind === 'stone_road' ? tile.obj === TE.OBJ.ROAD_STONE : TE.isRoadObj(tile.obj));
       const T = this.toScreen(t.x, t.y), R = this.toScreen(t.x + 1, t.y), B = this.toScreen(t.x + 1, t.y + 1), L = this.toScreen(t.x, t.y + 1);
       ctx.beginPath(); ctx.moveTo(T.x, T.y); ctx.lineTo(R.x, R.y); ctx.lineTo(B.x, B.y); ctx.lineTo(L.x, L.y); ctx.closePath();
       ctx.fillStyle = done ? 'rgba(90, 170, 70, 0.28)' : `rgba(255, 214, 90, ${0.34 + pulse})`;
@@ -960,7 +996,8 @@ TE.Renderer = class {
   // Один кадр для здания, тени, предпросмотра, выбора и перекрытия рабочих.
   // ax, ay — точка B в долях кадра. Масштаб единый по обеим осям.
   buildingSpriteRect(b, foot = this.footprint(b.x, b.y, b.w, b.h)) {
-    const img = this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite];
+    const animated = b.type === 'water_mill' && this._millWheels?.get(b)?.sprite;
+    const img = animated || this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite];
     if (!img || !img.width) return null;
     const a = window.ART_REGISTRATION?.[img.teKey];
     // Запасной рисунок может быть короче участка (старая хижина, запасной пункт для станции).
@@ -1017,6 +1054,36 @@ TE.Renderer = class {
     if (w.y >= y && w.x < b.x) return w.y - y < b.x - w.x;
     return w.x < x && w.y < y;
   }
+  // Both trades stop at the same .92 waypoint. Frame the hands and axe on
+  // opposite sides of the trunk, even if a planter waits for the next cut.
+  // The final approach and the return through the tile centre blend the
+  // contact offset by distance. Do not write presentation data to the save.
+  workerScreen(w) {
+    const p = this.toScreen(w.x,w.y);
+    if (!TE.WORKER_V2 || !this.imgs.worker2_idle_front?.width) return p;
+    const walking = w.state === 'walk';
+    const approach = w.target && (!walking || w.pathI === w.movePath?.length - 1);
+    if (!approach && (w.job && w.role !== 'forester' || walking && w.pathI !== 0)) return p;
+    const t = approach ? w.target : this.map.at(Math.floor(w.x),Math.floor(w.y));
+    if (!t || t.side !== 'south' ||
+        ![TE.OBJ.TREE,TE.OBJ.RARE_TREE,TE.OBJ.STUMP].includes(t.obj)) return p;
+    const d = Math.hypot(t.x+.92-w.x,t.y+.92-w.y);
+    // An unrelated walk past a tree must keep the exact route.
+    if (!approach && d > .001 && (!walking || !w.movePath ||
+        w.movePath[0]?.x !== t.x+.5 || w.movePath[0]?.y !== t.y+.5)) return p;
+    const u = 1 - d / Math.hypot(.42,.42);
+    if (u <= 0) return p;
+    const planting = w.role === 'forester';
+    // The rear swing reaches 36 world pixels to the left. The mirrored
+    // planting pose extends the root ball 10 px right and 14 px upwards.
+    const x = (t.ox || 0) + (planting ? -13 : 35);
+    const y = Math.min(14 + (t.oy || 0), 31 - Math.abs(x)*.5);
+    p.x += x*u;
+    p.y += (y - .42*this.TH)*u;
+    if (!walking) p.facing = planting ? 3 : 2;
+    return p;
+  }
+
   // Sample the displayed pose on a wall click. Do not advance its walk phase.
   workerHit(w, x, y, now) {
     if (!this._workerPick) {
@@ -1044,7 +1111,7 @@ TE.Renderer = class {
     list.sort((a, c) => (a.x + a.y) - (c.x + c.y));
     const ctx = this.ctx, m = ctx.getTransform(), fog = this.fog;
     for (const w of list) {
-      const p = this.toScreen(w.x, w.y);
+      const p = this.workerScreen(w);
       const bx0 = p.x - 56, by0 = p.y - 104, bw = 112, bh = 120;   // кадр рабочего с бревном и тенью (мировые px при зуме 1)
       if (fog && fog.get(Math.floor(w.x), Math.floor(w.y)) === 0) continue;
       const occ = [], bridge = this.map.bridge;
@@ -1119,9 +1186,9 @@ TE.Renderer = class {
     const v2 = TE.WORKER_V2 && this.imgs.worker2_idle_front && this.imgs.worker2_idle_front.width;
     for (const w of (list || this.workers)) {
       if (w.inHut || w.insideUid) continue;
-      const p = this.toScreen(w.x, w.y);
+      const p = this.workerScreen(w);
       const sx = p.x, sy = p.y;
-      if (v2) { this.drawWorkerV2(w, now, sx, sy); continue; }
+      if (v2) { this.drawWorkerV2(w, now, sx, sy, p.facing); continue; }
       const isForester = w.role === 'forester';
       const bob = w.state === 'walk' ? Math.abs(Math.sin(now / 95 + w.id * 2)) * 3.0 : 0;
       const swing = (w.state === 'chop' || w.state === 'plant') ? Math.sin(now / 85 + w.id) * 0.16 : 0;
@@ -1176,15 +1243,15 @@ TE.Renderer = class {
     }
   }
 
-  // Рабочие v2 (assets/workers_v2): кадр 168x176 хранится в 2x, ступни в (84,166).
+  // Рабочие (assets/characters): кадр 168×192 хранится в 2x, ступни в (84,166).
   // front нарисован лицом на ЮЗ (dirRow 1), back — спиной на СЗ (dirRow 2); ЮВ (0) и СВ (3) — зеркало по горизонтали.
   // Ходьба/бревно: фаза по пройденному пути (6 кадров на WALK_CYCLE клетки) — ноги не скользят при любой скорости.
-  // Рубка: 4 шага chop_0 (топор на плече) → chop_1 (замах) → chop_2 (удар) → chop_1; щепки вылетают в момент удара.
+  // Между замахом (1) и ударом (2) лежат позы 3 и 4. Удар и звук остаются на 360 мс.
   // Ожидание: idle (опирается на топор), с бревном — hold (стоит с бревном на плече).
-  drawWorkerV2(w, now, sx, sy) {
+  drawWorkerV2(w, now, sx, sy, facing) {
     const ctx = this.ctx, I = this.imgs;
     const isForester = w.role === 'forester';
-    const row = w.dirRow != null ? w.dirRow : (w.dirX < 0 ? 1 : 0);
+    const row = facing ?? w.dirRow ?? (w.dirX < 0 ? 1 : 0);
     const side = (row === 0 || row === 1) ? 'front' : 'back';
     const mirror = row === 0 || row === 3;
     const carrying = !isForester && w.carryAmount > 0;
@@ -1193,27 +1260,34 @@ TE.Renderer = class {
     const moved = Math.hypot(w.x - w._px, w.y - w._py);
     if (moved < 0.6) w._walkPh += moved;
     w._px = w.x; w._py = w.y;
-    let key, chipAge = -1, flipFrame = false;
+    const diagonal = side === 'front' ? 'sw' : 'nw';
+    let key, chipAge = -1, pose;
     if (w.state === 'walk') {
       const cyc = carrying ? 1.0 : 1.1;
       const f = Math.floor((w._walkPh % cyc) / cyc * 6) % 6;
-      key = `worker2_${carrying ? 'carry' : 'walk'}_${side}_${f}`;
-      // t69u: настоящие диагональные кадры ходьбы/бревна (тело и взгляд по оси дороги/моста): _sw — на ЮЗ, _nw — на СЗ,
-      // ЮВ/СВ — то же зеркало. Старые front/back смотрели почти в камеру/от камеры — на мосту и дорогах шли «боком».
-      // Вернуть старые: ?workers_dirs=old (TE.WORKER_DIRS = false).
-      const dk = `worker2_${carrying ? 'carry' : 'walk'}_${side === 'front' ? 'sw' : 'nw'}_${f}`;
-      if (TE.WORKER_DIRS !== false && I[dk] && I[dk].width) key = dk;
-      // Кадры carry_back 0, 2, 3, 5 нарисованы зеркально к 1, 4 и к hold_back (срез бревна справа, корпус развёрнут):
-      // при ходьбе спиной бревно и корпус «метались» влево-вправо каждые 1–2 кадра (баг 1, t64u). Приводим к одной стороне.
-      else if (carrying && side === 'back' && CARRY_BACK_FLIP[f]) flipFrame = true;
+      const gait = carrying ? 'carry' : 'walk';
+      const dk = `worker2_${gait}_${diagonal}_${f}`;
+      key = TE.WORKER_DIRS !== false && I[dk]?.width ? dk : `worker2_${gait}_${side}_${f}`;
+      if (isForester) pose = `worker2_plant_${diagonal}_${f}`;
     } else if (w.state === 'chop') {
-      const T = 760, t = (now + (w.id || 0) * 211) % T;   // 0–160 на плече, 160–360 замах, 360–620 удар, 620–760 назад в замах
-      const f = t < 160 ? 0 : t < 360 ? 1 : t < 620 ? 2 : 1;
+      const t = (now + (w.id || 0) * 211) % 760;
+      const f = t < 90 ? 0 : t < 220 ? 1 : t < 300 ? 3 : t < 360 ? 4 :
+                t < 530 ? 2 : t < 615 ? 4 : t < 685 ? 3 : 1;
       key = `worker2_chop_${side}_${f}`;
+      if (!I[key]?.width) key = `worker2_chop_${side}_1`;
       if (t >= 360) chipAge = (t - 360) / 400;
-    } else if (carrying) key = `worker2_hold_${side}`;
-    else key = `worker2_idle_${side}`;
-    const img = I[key] && I[key].width ? I[key] : I.worker2_idle_front;
+    } else {
+      key = `worker2_${carrying ? 'hold' : 'idle'}_${side}`;
+      if (isForester) {
+        const t = Math.max(0, Math.min(1, (w.chopUntil - now) / 720));
+        const bend = w.state === 'plant' ? Math.sin(Math.PI * t) ** 2 : 0;
+        pose = `worker2_plant_${side}_${bend > .74 ? 2 : bend > .2 ? 1 : 0}`;
+      }
+    }
+    // All cycles are authored left-facing, including the loaded rear views.
+    // A planted sapling is part of the pose so it cannot drift off the hands.
+    const sprout = pose && I[pose]?.width;
+    const img = sprout ? I[pose] : I[key]?.width ? I[key] : I.worker2_idle_front;
     const K = 0.5, AX = 84, AY = 166;                 // кадр в 2x -> мировые px при зуме 1
     ctx.save();
     // одна мягкая тень под ногами (в кадрах тени нет)
@@ -1224,16 +1298,13 @@ TE.Renderer = class {
     // A sapling is lowered once in the planting interval, never while walking.
     const phase = (now + (w.id || 0) * 1741) % 6900;
     const idle = w.state === 'idle' && phase < 1580 ? Math.sin(Math.PI * phase / 1580) ** 2 : 0;
-    const remaining = Math.max(0, Math.min(1, (w.chopUntil - now) / 720));
-    const plant = isForester && w.state === 'plant' && Number.isFinite(remaining)
-      ? Math.sin(Math.PI * remaining) ** 2 : 0;
-    if (mirror !== flipFrame) ctx.scale(-1, 1);
-    if (idle || plant) ctx.rotate((side === 'front' ? -1 : 1) * (0.018 * idle + 0.049 * plant));
+    if (mirror) ctx.scale(-1, 1);
+    if (idle) ctx.rotate((side === 'front' ? -1 : 1) * .018 * idle);
     ctx.drawImage(img, -AX * K, -AY * K, img.width * K, img.height * K);
-    if (isForester && I.sapling?.width) {
+    if (isForester && !sprout && I.sapling?.width) {
       const sp = I.sapling, sw = 17, sh = sp.height * sw / sp.width;
       // The held sprout follows the forester. Keep the original lighting.
-      ctx.translate(side === 'front' ? -14 : 6, -52 + 12 * plant);
+      ctx.translate(side === 'front' ? -14 : 6, -52);
       if (mirror) ctx.scale(-1, 1);
       ctx.drawImage(sp, -sw / 2, 0, sw, sh);
     }
@@ -1241,9 +1312,9 @@ TE.Renderer = class {
     const ms = mirror ? -1 : 1;
     // щепки из точки удара (лезвие топора в кадре chop_2)
     if (chipAge >= 0 && chipAge < 1) {
-      const hx = sx + ms * ((side === 'front' ? 18 : 14) - AX) * K, hy = sy + ((side === 'front' ? 97 : 89) - AY) * K;
+      const hx = sx + ms * (12 - AX) * K, hy = sy + ((side === 'front' ? 146 : 74) - AY) * K;
       for (let c = 0; c < 4; c++) {
-        const a = -Math.PI / 2 + (c - 1.5) * 0.55 + (mirror ? 0 : 0);
+        const a = -Math.PI / 2 + (c - 1.5) * 0.55;
         const dist = 6 + chipAge * 16, x = hx + Math.cos(a) * dist * 0.8 + ms * -chipAge * 4, y = hy + Math.sin(a) * dist * 0.7 + chipAge * chipAge * 14;
         ctx.fillStyle = `rgba(229, 167, 100, ${1 - chipAge})`;
         ctx.fillRect(x - 1.5, y - 1, 3.5, 2.5);

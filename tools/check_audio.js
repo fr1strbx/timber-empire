@@ -17,6 +17,7 @@ function fixture({storage = null, blocked, noAudio, reject} = {}) {
   const add = (name, fn) => { listeners[name] = fn; };
   const node = () => ({connect(to){this.to=to;}, disconnect(){this.to=null;}});
   const param = () => ({value:0, cancelAndHoldAtTime(){},
+    setTargetAtTime(value,start,tau){this.value=value; this.start=start; this.tau=tau;},
     linearRampToValueAtTime(value,end){this.value=value; this.end=end;}});
   class AudioBuffer {
     constructor(duration = 1) { this.duration=duration; this.numberOfChannels=1; }
@@ -93,7 +94,9 @@ async function deterministic() {
   assert.deepEqual(gains.slice(0,4).map(n=>n.gain.value),[.45,.35,.5,.55]);
   api.scene({river:2,forest:.23});
   assert.deepEqual(sources.map(s=>s.to.gain.value),[.35,.23,1]);
-  assert.equal(sources[2].to.gain.end,.18);
+  assert.equal(sources[2].to.gain.tau,.1);
+  assert.equal(sources[2].to.gain.end,undefined);
+  assert.equal(sources[1].to.gain.end,.18);
   api.scene({river:-1,forest:NaN});
   assert.deepEqual(sources.map(s=>s.to.gain.value),[.35,.23,0]);
   for (const k of ['music','forest','__proto__','no']) assert.equal(api.cue(k),false);

@@ -212,6 +212,9 @@
   function hasBuilding(type) {
     return countBuildings(type) > 0;
   }
+  function connectedBuilding(type) {
+    return map.buildings.find(b => b.type === type && TE.Logistics.linkedToHub(map,b));
+  }
   function hasTech(id) {
     return !!state.techs[id];
   }
@@ -222,7 +225,7 @@
     return u;
   }
   function activeCuttersCount() {
-    return r.workers.filter(w => w.role === 'woodcutter' && !w.job && !w.commute && !w.resting).length;
+    return r.workers.filter(w => w.role === 'woodcutter' && !w.job && !w.pendingJob && !w.commute && !w.resting).length;
   }
   function staffedCount(type) {
     return map.buildings.filter(b => b.type === type).reduce((n, b) => n + crewArrived(b), 0);
@@ -236,8 +239,9 @@
   function workersFree() {
     return Math.max(0, state.workersTotal - workersWorking());
   }
+  const availableForShift = w => !w.job && !w.pendingJob && !w.commute && w.role !== 'forester';
   function workersFreeForBuilding() {
-    return Math.max(0, state.workersTotal - workshopWorkersUsed());
+    return r.workers.filter(availableForShift).length;
   }
   function getBuildingCost(type) {
     const def = TE.BUILDINGS[type];
@@ -345,7 +349,7 @@
   }
 
   function isCoinSpendBlockedByTutorial(cost, actionType, targetId) {
-    if (hasBuilding('loading')) return false;
+    if (!preIncome()) return false;
     if (actionType === 'build' && targetId === 'loading') return false;
     if (actionType === 'build' && targetId === 'workers_hut' && !hasBuilding('workers_hut')) return false;
     const coinCost = (cost && cost.coins) || 0;
@@ -457,6 +461,25 @@
     const gate = TE.Logistics.roadTouches(map,hut).find(p => roads.includes(map.at(p.x,p.y)));
     return buildingDoor(hut, gate && {x:gate.x+.5, y:gate.y+.5});
   }
+  function cutterReady(preferredHut) {
+    const roads = bridgeRoads();
+    const idle = r.workers.filter(w => availableForShift(w) && w.resting);
+    const reachable = idle.filter(w => {
+      const home = hutOf(w);
+      if (!home || !onNetwork(home,roads)) return false;
+      return w.inHut || workerStartTiles(w).some(p =>
+        roads.includes(map.at(p.x,p.y)) || TE.Logistics.isForestTile(map,p.x,p.y));
+    });
+    const worker = reachable.find(w => w.homeUid === preferredHut?.uid) || reachable.find(w => w.inHut) || reachable[0];
+    if (worker) return {worker, hut:hutOf(worker)};
+    // Старые сохранения могут хранить размер артели без всех записей рабочих.
+    // Восстанавливаем лишь оплаченное свободное место в доступной хижине.
+    if (r.workers.length >= state.workersTotal) return null;
+    const vacancies = map.buildings.filter(h => isHome(h) && onNetwork(h,roads) &&
+      r.workers.filter(w => hutOf(w) === h).length < (h.def.workersBonus || 2));
+    const hut = vacancies.includes(preferredHut) ? preferredHut : vacancies[0];
+    return hut ? {hut} : null;
+  }
   function sendWorkerToWork(preferredHut) {
     if (!hasBuilding('workers_hut')) {
       showToast('Сначала построй Хижину рабочих', 'error');
@@ -467,45 +490,26 @@
       showToast('Все рабочие уже отправлены на работу', 'info', 'Свободных рук в хижине сейчас нет.');
       return;
     }
-    const huts = map.buildings.filter(isHome);
-    const pref = isHome(preferredHut) ? preferredHut : null;
-    // B-7: берём рабочего ЭТОЙ хижины (по homeUid) и не переписываем ему дом; без хижины — любого отдыхающего из его же хижины
-    const idle = r.workers.filter(x => !x.job && !x.commute && x.resting);
-    const mineFirst = pref ? idle.filter(x => x.homeUid === pref.uid).concat(idle.filter(x => x.homeUid !== pref.uid)) : idle;
-    let w = mineFirst.find(x => x.inHut) || mineFirst[0] || null;
-    const hut = (w && hutOf(w)) || pref || huts[0] || { x: 31, y: 15 };
+    const ready = cutterReady(preferredHut);
+    if (!ready) { showToast('Нет выхода к мосту', 'error', 'Соедини с мостом хижину, где отдыхают рабочие.'); return; }
+    const {hut} = ready;
+    let w = ready.worker;
     if (!w) {
-      w = {
-        id: nextWorkerId(),
-        homeUid: hut.uid || 0,
-        role: 'woodcutter',
-        x: hutDoor(hut).sx,
-        y: hutDoor(hut).sy,
-        homeX: hutDoor(hut).hx,
-        homeY: hutDoor(hut).hy,
-        target: null,
-        state: 'walk',
-        resting: false,
-        inHut: false,
-        chopUntil: 0,
-        dirX: 1,
-        dirRow: 0,
-      };
+      w = {id:nextWorkerId(), role:'woodcutter', inHut:true, carryAmount:0, carryUntil:0, chopUntil:0, dirX:1, dirRow:0};
       r.workers.push(w);
-    } else {
-      if (w.inHut) {
-        const d = hutDeparture(hut);
-        w.x = d.x; w.y = d.y;
-      }
-      w.movePath = null; w.movePhase = null; w.nextPlan = 0; w.pathI = 0;
-      if (!w.homeUid) { w.homeUid = hut.uid || 0; w.homeX = hutDoor(hut).hx; w.homeY = hutDoor(hut).hy; }
-      w.resting = false;
-      w.inHut = false;
-      w.restAfter = false;
-      w.block = null;
-      w.target = null;
-      w.state = 'walk';
     }
+    if (w.inHut) {
+      const d = hutDeparture(hut);
+      w.x = d.x; w.y = d.y;
+    }
+    w.movePath = null; w.movePhase = null; w.nextPlan = 0; w.pathI = 0;
+    if (!w.homeUid) { w.homeUid = hut.uid || 0; w.homeX = hutDoor(hut).hx; w.homeY = hutDoor(hut).hy; }
+    w.resting = false;
+    w.inHut = false;
+    w.restAfter = false;
+    w.block = null;
+    w.target = null;
+    w.state = 'walk';
     if (r.addPopup) r.addPopup(hutDoor(hut).px, hutDoor(hut).py, 'На вырубку!', 'axe', '#b8f58e');
     renderUI();
   }
@@ -515,15 +519,20 @@
     return r.workers.filter(w => {
       if (w.inHut) return false;
       if (w.insideUid) { const jb = map.buildings.find(b => b.uid === w.insideUid); return !!(jb && isCrew(jb, w.id) && jb.problemCode && !['ok', 'no-logs', 'full', 'en-route', 'half-crew', 'no-steam', 'no-chips'].includes(jb.problemCode)); }   // ждёт внутри простаивающего цеха
-      return !!(w.job || w.commute || (w.resting && w.block) || w.role === 'forester');
+      return !!(w.job || w.pendingJob || w.commute || (w.resting && w.block) || w.role === 'forester');
     });
   }
   function restableCount() {
-    return activeCuttersCount() + restableWorkers().filter(w => !(w.role === 'woodcutter' && !w.job && !w.commute && !w.resting)).length;
+    return activeCuttersCount() + restableWorkers().length;
   }
   // Одного конкретного рабочего — отдыхать в его хижину: по дорогам, из любого состояния (дровосек, лесничий, цех, застрявший)
   function restWorker(w, why) {
     if (!w) return false;
+    if (w.pendingJob) {
+      const b = map.buildings.find(x => x.uid === w.pendingJob);
+      if (b) unassignStaff(b,w.id);
+      delete w.pendingJob;
+    }
     if (w.job) {
       const jb = map.buildings.find(x => x.uid === w.job);
       if (jb && isCrew(jb, w.id)) { w.restAfter = true; unassignStaff(jb, w.id); return true; }   // дойдёт домой по дороге и ляжет отдыхать
@@ -543,7 +552,7 @@
   }
   // Отправить одного работающего дровосека отдыхать обратно в Хижину рабочих
   function sendWorkerToRest(preferredHut, onlyWorker) {
-    const activeList = r.workers.filter(w => w.role === 'woodcutter' && !w.job && !w.commute && !w.resting);
+    const activeList = r.workers.filter(w => w.role === 'woodcutter' && !w.job && !w.pendingJob && !w.commute && !w.resting);
     let w = null;
     if (onlyWorker) w = onlyWorker;
     else if (activeList.length) {
@@ -600,7 +609,7 @@
     if (t.obj === O.BUILDING || t.obj === O.MEGA_RES || t.obj === O.TREE || t.obj === O.RARE_TREE || t.obj === O.STUMP) return false;
     return true;
   }
-  // B-4 (прим.): ручная/«Проложить дорогу» — только по открытым клеткам. Раньше путь шёл через туман, paveList молча
+  // B-4 (прим.): ручная/«Построить дорогу» — только по открытым клеткам. Раньше путь шёл через туман, paveList молча
   // пропускал эти клетки, и здание (питомник) оставалось на обрывке дороги: «Рабочий на месте» + «нет дороги до склада».
   function canLayOpen(x, y) {
     if (!canLayGuide(x, y)) return false;
@@ -695,50 +704,75 @@
     if (!al) return true;
     return Array.isArray(al.staff) && al.staff.includes(type);
   }
+  function staffAction(slot) {
+    return slot?.pending ? 'Отменить назначение' : slot?.arrived ? 'Снять рабочего' : 'Вернуть с дороги';
+  }
+  // A reservation occupies one slot, but confers neither a job nor production.
+  // The worker's current delivery route, position and phase survive this call.
+  function reserveAfterDelivery(w, b, slot) {
+    slot.pending = true; slot.arrived = false;
+    w.pendingJob = b.uid;
+    w.job = 0; w.jobType = null; w.commute = null; w.commuteWait = false; w.path = null;
+    w.insideUid = 0; w.restAfter = false; w.resting = false;
+    w.role = 'woodcutter'; w.target = null;
+    if (w.movePhase !== 'carry' || !w.movePath?.length) {
+      w.movePath = null; w.movePhase = null; w.pathI = 0; w.state = 'idle'; w.nextPlan = 0;
+    }
+    w.inHut = false;
+  }
+  function startShift(w,b,slot,path) {
+    if (w.carryAmount > 0) return;
+    delete slot.pending; delete w.pendingJob;
+    w.job = b.uid; w.jobType = b.type; w.commute = 'toJob';
+    w.path = path ? pathIntoBuilding(path,b) : null;
+    w.pathI = 0; w.commuteWait = !path;
+    if (w.inHut && path) {
+      const door = buildingDoor(hutOf(w),w.path[0]);
+      w.x = door.x; w.y = door.y;
+    }
+    w.insideUid = 0; w.inHut = false; w.restAfter = false; w.resting = false;
+    w.role = 'woodcutter'; w.target = null; w.movePath = null; w.movePhase = null;
+    w.block = path ? null : 'no-road-job'; w.state = path ? 'walk' : 'idle'; w.nextPlan = 0;
+  }
+  function resumeAfterDelivery(w) {
+    if (!w.pendingJob || w.carryAmount > 0) return;
+    const b = map.buildings.find(x => x.uid === w.pendingJob);
+    const slot = b?.staffList?.find(s => s.id === w.id && s.pending);
+    if (!slot) { delete w.pendingJob; return; }
+    const goals = new Set(TE.Logistics.roadTouches(map,b).map(p => p.x+','+p.y));
+    startShift(w,b,slot,goals.size ? workerRoute(w,goals) : null);
+  }
   function assignStaff(b) {
     if (!b || !b.def || !b.def.staffSlot || !map.buildings.includes(b)) return false;
     stampBuilding(b);
     if (!isStaffAllowed(b.type)) { showTutorialLockToast(); return false; }
     if (crewCount(b) >= crewSlots(b)) {
       const one = crewSlots(b) === 1;
-      showToast(one ? 'Место занято' : 'Смена укомплектована', 'info', one ? (b.staffArrived ? 'Сначала сними рабочего.' : 'Он уже в пути.') : 'Все места заняты. Сначала сними кого-нибудь.');
+      showToast(one ? 'Место занято' : 'Смена укомплектована', 'info', one ? (b.staffArrived ? 'Сначала сними рабочего.' : b.staffList[0].pending ? 'Сначала рабочий сдаст брёвна на склад.' : 'Он уже в пути.') : 'Все места заняты. Сначала сними кого-нибудь.');
       return false;
     }
-    const pool = r.workers.filter(w => !w.job && !w.commute && w.role !== 'forester');
+    if (!TE.Logistics.linkedToHub(map,b)) { showToast('Нет дороги', 'error', 'Сначала соедини здание с сетью дорог.'); return false; }
+    const pool = r.workers.filter(availableForShift);
     pool.sort((a, c) => (a.resting === c.resting ? 0 : a.resting ? 1 : -1));
     if (!pool.length) { showToast('Нет свободного рабочего', 'error', 'Построй ещё хижину (+2) или сними человека с другого цеха.'); return false; }
     // B-10: путь от того места, где рабочий сейчас (лес, мост, дорога), без прыжка к хижине; берём ближайшего.
-    // B-20: при равенстве — того, у кого руки пустые (с бревном — донесёт его на склад, придя в цех).
+    // A carrier cut off from a depot may still reserve a shift and wait
+    // for repairs. Prefer someone with a clear route in that case.
     let chosen = null, path = null, best = 1e9;
     const goalsB = new Set(TE.Logistics.roadTouches(map, b).map(p => p.x + ',' + p.y));
     for (const w of pool) {
       const h = hutOf(w);
       const p = (w.inHut || !goalsB.size) ? (h && TE.Logistics.pathBetween(map, h, b)) : workerRoute(w, goalsB);
-      if (!p || !p.length) continue;
-      const score = p.length + (w.carryAmount ? 3 : 0) + (w.resting ? 0.5 : 0);
+      if (!p?.length && !w.carryAmount) continue;
+      const score = (p?.length || map.tiles.length) + (w.carryAmount ? 3 : 0) + (w.resting ? 0.5 : 0);
       if (score < best) { best = score; chosen = w; path = p; }
     }
     if (!chosen) { showToast('Нет дороги', 'error', 'Проложи дорогу от хижины этого рабочего до здания. Без дороги он не выйдет.'); return false; }
-    chosen.job = b.uid;
-    chosen.jobType = b.type;
-    chosen.commute = 'toJob'; chosen.movePath = null; chosen.movePhase = null; chosen.commuteWait = false;
-    chosen.path = pathIntoBuilding(path, b);
-    chosen.pathI = 0;
-    chosen.insideUid = 0;
-    chosen.restAfter = false;
-    chosen.resting = false;
-    chosen.target = null;
-    chosen.role = 'woodcutter';
-    chosen.movePath = null; chosen.movePhase = null;
-    const fromHut = !!chosen.inHut;
-    if (fromHut) {
-      const door = buildingDoor(hutOf(chosen), chosen.path[0]);
-      chosen.x = door.x; chosen.y = door.y;
-    }
-    chosen.block = null; chosen.state = 'walk'; chosen.nextPlan = 0;
-    b.staffList.push({ id: chosen.id, arrived: false });
-    chosen.inHut = false;
-
+    const slot = {id:chosen.id,arrived:false};
+    b.staffList.push(slot);
+    if (chosen.carryAmount > 0) reserveAfterDelivery(chosen,b,slot);
+    else startShift(chosen,b,slot,path);
+    refreshProblems();
     renderUI();
     return true;
   }
@@ -749,6 +783,11 @@
     if (k < 0) return false;
     const slot = b.staffList.splice(k, 1)[0];
     const w = r.workers.find(x => x.id === slot.id);
+    if (slot.pending) {
+      if (w?.pendingJob === b.uid) delete w.pendingJob;
+      refreshProblems(); checkQuest(); renderUI();
+      return true;
+    }
     if (w) {
       const hut = hutOf(w);
       const wasInside = w.insideUid === b.uid;   // A forester may be working across the river.
@@ -788,6 +827,8 @@
   // Почему здание нельзя снести по правилам эпохи (не урока): последняя хижина, склад с запасами выше лимита без склада
   function demolishBlockReason(b) {
     if (!b) return '';
+    if (isHome(b) && r.workers.some(w => hutOf(w) === b && w.carryAmount > 0))
+      return 'Дождись, пока рабочие этой хижины сдадут брёвна на склад.';
     if (state.era === 1 && ['storage','loading','workers_hut'].includes(b.type)) {
       if (state.guildDebt?.coins || state.guildDebt?.logs) return 'Сначала погаси аванс гильдии поставками леса и выручкой.';
       if (b.type === 'workers_hut' && onNetwork(b, bridgeRoads()) &&
@@ -829,7 +870,6 @@
           const job = map.buildings.find(x => x.uid === w.job);
           if (job && job.staffList) job.staffList = job.staffList.filter(s => s.id !== w.id);
         }
-        if (w.carryAmount) addWoodResource('logs', w.carryAmount);   // бревно из рук не пропадает
         const i = r.workers.indexOf(w);
         if (i >= 0) r.workers.splice(i, 1);
       }
@@ -862,19 +902,39 @@
   }
   function refreshProblems() {
     const keep = logsReserved();
+    const network = TE.Logistics.roadNetwork(map);
+    for (const w of r.workers) if (w.pendingJob) {
+      const b = map.buildings.find(x => x.uid === w.pendingJob);
+      if (w.job || !crewSlots(b) || !isCrew(b,w.id)) delete w.pendingJob;
+    }
     for (const b of map.buildings) {
       // A slot in an old save is only valid if its worker still reports here.
       if (b.staffList?.length) {
         for (let i = b.staffList.length - 1; i >= 0; i--) {
           const slot = b.staffList[i];
-          const w = r.workers.find(w => w.id === slot.id && w.job === b.uid);
+          const w = r.workers.find(w => w.id === slot.id && (w.job === b.uid || w.pendingJob === b.uid));
           if (!w || b.staffList.findIndex(s => s.id === slot.id) !== i) b.staffList.splice(i,1);
+          else if (w.carryAmount > 0 && (w.job || !slot.pending || w.inHut || w.resting || w.commute)) reserveAfterDelivery(w,b,slot);
+          else if (w.pendingJob === b.uid) {
+            slot.arrived = false; slot.pending = true;
+            if (!w.carryAmount) resumeAfterDelivery(w);
+          }
           else if (w.commute !== 'atJob' && w.commute !== 'toJob') {
             slot.arrived = false; w.commute = 'toJob'; w.commuteWait = true; w.nextPlan = 0; w.insideUid = 0;
-          } else if (w.commute === 'atJob') slot.arrived = true;
+          } else { delete slot.pending; slot.arrived = w.commute === 'atJob'; }
         }
       }
-      const p = TE.Logistics.problemOf(map, state, b, keep);
+      const p = guideActive() && isHome(b) ? null : TE.Logistics.problemOf(map, state, b, keep, network);
+      if (p?.code === 'en-route') {
+        const incoming = r.workers.find(w => w.pendingJob === b.uid || (w.job === b.uid && w.commuteWait));
+        if (incoming?.pendingJob) {
+          p.short = 'Сначала доставка';
+          p.text = 'Рабочий придёт после сдачи брёвен. ' + (BLOCK_TEXT[incoming.block] || 'Груз в пути') + '.';
+        } else if (incoming) {
+          p.short = 'Рабочий ждёт дорогу';
+          p.text = 'Соедини рабочего с цехом. Он продолжит путь сам.';
+        }
+      }
       b.problemCode = p ? p.code : null;
       b.problemBlink = p ? p.blink : null;
       b.problemText = p ? p.text : '';
@@ -922,7 +982,6 @@
       w.path = null; w.pathI = 0;
       if (!b) { w.commute = null; w.job = 0; w.role = 'woodcutter'; return; }
       w.commute = 'atJob';
-      if (w.carryAmount) deliverCarriedLogs(w);   // B-20: бревно из рук — на склад, а не «в цех навсегда»
       w.role = b.type === 'nursery' ? 'forester' : 'woodcutter';
       w.state = 'idle';
       // Зашёл в здание: на карте не виден, над зданием значок рабочего (лесничий питомника работает снаружи)
@@ -968,6 +1027,7 @@
     if (hubB) debugPave(b, hubB);
     while (crewCount(b) < crewSlots(b) && assignStaff(b)) { /* добираем смену */ }
     for (const s of b.staffList) {
+      if (s.pending) continue;
       const w = r.workers.find(x => x.id === s.id);
       if (w) {
         w.commute = 'atJob'; w.path = null; w.resting = false; w.inHut = false;
@@ -1029,32 +1089,22 @@
   }
   // Склад связан дорогой с мостом — дровосеки могут донести брёвна
   function storageLinked() {
-    const st = storageDepot(); if (!st) return false;
-    const hq = map.buildings.find(b => b.type === 'forester_hut');
-    if (preIncome() && hq && !TE.Logistics.pathBetween(map, st, hq)) return false;
-    const starts = TE.Logistics.roadTouches(map, st); if (!starts.length) return false;
-    const goals = new Set(map.tiles.filter(t => t.obj === TE.OBJ.BRIDGE).map(t => t.x + ',' + t.y));
-    const path = TE.Logistics.walkRoute(map, starts, goals);
-    return !!(path && path.every(p => TE.Logistics.isPathTile(map, p.x, p.y)));
+    return !!connectedBuilding('storage');
   }
   function storageDepot() {
     return map.buildings.find(b => b.type === 'storage');
   }
-  // Откуда рабочий начинает путь: из здания — через клетки дороги у его стен, иначе со своей клетки
+  // Never switch components just because a walker is next to a hut.
+  // The active doorway is the road-facing point just inside the footprint.
   function workerStartTiles(w) {
-    const b = map.buildings.find(q => !q.def.isRoad && w.x >= q.x - 0.01 && w.x <= q.x + q.w + 0.01 && w.y >= q.y - 0.01 && w.y <= q.y + q.h + 0.01);
-    if (b) return TE.Logistics.roadTouches(map, b);
     const x = Math.floor(w.x), y = Math.floor(w.y);
-    // B-2 / B-4: у своей хижины (дверь чуть за стеной, или на клетке дороги вплотную к ней) хижина — узел сети:
-    // путь можно начать с любой дороги, которой она касается. Раньше дверь на траве = «Нет дороги» навсегда,
-    // а выход на обрывок дороги без моста (после «Снять рабочего») — тоже.
-    const hut = w.homeUid ? map.buildings.find(q => q.uid === w.homeUid) : null;
-    if (hut && w.x >= hut.x - 0.6 && w.x <= hut.x + hut.w + 0.6 && w.y >= hut.y - 0.6 && w.y <= hut.y + hut.h + 0.6) {
-      const touch = TE.Logistics.roadTouches(map, hut);
-      const own = TE.Logistics.isWalkTile(map, x, y) && !touch.some(p => p.x === x && p.y === y) ? [{ x, y }] : [];
-      if (touch.length || own.length) return own.concat(touch);
-    }
     if (TE.Logistics.isWalkTile(map, x, y)) return [{ x, y }];
+    const b = map.at(x,y)?.building;
+    if (b) {
+      const exits = TE.Logistics.roadTouches(map,b);
+      const doorway = exits.find(p => Math.hypot(p.x+.5-w.x,p.y+.5-w.y) < .64);
+      return doorway ? [doorway] : exits;  // old saves may be inside the warehouse
+    }
     // Клетку под ногами убрали лопатой: сходит на соседнюю проходимую
     return [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: x + dx, y: y + dy })).filter(p => TE.Logistics.isWalkTile(map, p.x, p.y));
   }
@@ -1163,18 +1213,62 @@
     if (!bridgeFace(w, pathGoalY(w.movePath), la.dy)) faceAlong(w, la.dx, la.dy, dt);
     return false;
   }
+  function depotAt(p) {
+    const b = p && map.at(Math.floor(p.x),Math.floor(p.y))?.building;
+    return b?.type === 'storage' ? b : null;
+  }
+  function planDelivery(w) {
+    const goals = new Map();
+    for (const b of map.buildings) if (b.type === 'storage') {
+      for (const p of TE.Logistics.roadTouches(map,b)) goals.set(p.x+','+p.y,b);
+    }
+    const path = goals.size && workerRoute(w,goals);
+    if (!path) return false;
+    const last = path[path.length-1], depot = goals.get(last.x+','+last.y);
+    // Keep the established carrying distance and depot arrival time.
+    w.movePath = path.map(p => ({x:p.x+.5,y:p.y+.5}));
+    w.movePath.push({x:depot.x+depot.w/2,y:depot.y+depot.h/2});
+    w.pathI = 0; w.movePhase = 'carry'; w.state = 'walk'; w.block = null;
+    return true;
+  }
+  // Recheck restored routes and road edits. Do not drop cargo into a
+  // replacement warehouse from a workshop or from the far bank.
+  function validDelivery(w) {
+    const route = w.movePath;
+    if (!w.carryAmount || !route?.length || !(w.pathI >= 0 && w.pathI < route.length)) return false;
+    const depot = depotAt(route[route.length-1]);
+    if (!depot) return false;
+    let x = Math.floor(w.x), y = Math.floor(w.y);
+    if (w.pathI === route.length-1 && depotAt(w) === depot) return true;
+    for (let i = w.pathI; i < route.length-1; i++) {
+      const p = route[i], nx = Math.floor(p.x), ny = Math.floor(p.y);
+      if (!TE.Logistics.isWalkTile(map,nx,ny)) return false;
+      if (Math.abs(nx-x)+Math.abs(ny-y) > 1) {
+        if (i === w.pathI && map.at(x,y)?.building) {
+          if (!workerStartTiles(w).some(t => t.x === nx && t.y === ny)) return false;
+        } else if (Math.abs(nx-x) !== 1 || Math.abs(ny-y) !== 1 ||
+          !TE.Logistics.isForestTile(map,x,y) || !TE.Logistics.isForestTile(map,nx,ny) ||
+          !TE.Logistics.isForestTile(map,x,ny) || !TE.Logistics.isForestTile(map,nx,y)) return false;
+      }
+      x = nx; y = ny;
+    }
+    return TE.Logistics.roadTouches(map,depot).some(p => p.x === x && p.y === y);
+  }
   function deliverCarriedLogs(w) {
     if (!w.carryAmount) return;
-    if (!storageDepot()) { w.block = 'wait-storage'; return; }   // B-9/WRK-20: склада нет — бревно остаётся в руках
+    const st = depotAt(w);
+    if (!st) { w.block = storageDepot() ? 'wait-road' : 'wait-storage'; return; }
     w.carryAmount = payInvoice('logs', w.carryAmount);
-    if (!w.carryAmount) { w.carryUntil = 0; w.block = null; renderUI(); return; }
     const put = Math.min(w.carryAmount, Math.max(0, state.storageCap - state.logs));
-    if (put <= 0) { w.block = 'full'; return; }
-    addWoodResource('logs', put);
-    const st = storageDepot() || TE.Logistics.hub(map);
-    if (st && r.addPopup) r.addPopup(st.x + 1, st.y + 0.5, `+${put}`, 'logs', '#e8f5c8');
-    w.carryAmount -= put;
-    if (w.carryAmount <= 0) { w.carryAmount = 0; w.carryUntil = 0; w.block = null; }
+    if (put > 0) {
+      w.carryAmount -= addWoodResource('logs', put);
+      if (r.addPopup) r.addPopup(st.x + 1, st.y + 0.5, `+${put}`, 'logs', '#e8f5c8');
+    }
+    if (w.carryAmount > 0) w.block = 'full';
+    else {
+      w.carryUntil = 0; w.block = null;
+      resumeAfterDelivery(w);
+    }
     renderUI();
   }
   function fellTree(t) {
@@ -1410,7 +1504,7 @@
       if (w.state === 'walk' && w.movePath) {
         if (stepWorkerMove(w, dt)) {
           const ph = w.movePhase; w.movePhase = null;
-          if (ph === 'carry') { deliverCarriedLogs(w); w.state = 'idle'; }
+          if (ph === 'carry') { w.state = 'idle'; deliverCarriedLogs(w); }
           else if (ph === 'tree' && w.target) { w.state = 'chop'; w.chopUntil = now + 1750 / getWorkerTileSpeedMult(w.x, w.y); }
           else if (ph === 'stump' && w.target) { w.state = 'plant'; w.chopUntil = now + 1100 / localRoadMult; }
           else w.state = 'idle';
@@ -1443,10 +1537,9 @@
       const depot = storageDepot();
       if (w.carryAmount > 0) {
         if (!depot) { workerBlock(w, now, 'wait-storage'); continue; }
-        if (state.logs >= state.storageCap) { workerBlock(w, now, 'full'); continue; }
-        const dGoals = new Set(TE.Logistics.roadTouches(map, depot).map(p => p.x + ',' + p.y));
-        if (dGoals.size && setWorkerMovePath(w, dGoals, { x: depot.x + depot.w / 2, y: depot.y + depot.h / 2 })) { w.movePhase = 'carry'; w.state = 'walk'; w.block = null; }
-        else workerBlock(w, now, 'wait-road');
+        if (state.logs >= state.storageCap && !state.guildDebt?.logs) { workerBlock(w, now, 'full'); continue; }
+        if (depotAt(w)) deliverCarriedLogs(w);
+        else if (!planDelivery(w)) workerBlock(w, now, 'wait-road');
         continue;
       }
       if (depot) {
@@ -1556,8 +1649,8 @@
       let ok = check.ok, reason = check.reason;
       if (state.buildMode === 'road' && guideActive()) {
         ensureGuideRoad();
-        const hit = (state.guideRoad || []).some(t => t.x === tp.x && t.y === tp.y);
-        if (!hit) { ok = false; reason = 'Только подсвеченные клетки учебной дороги'; }
+        const next = (state.guideRoad || []).find(t => !TE.isRoadObj(map.at(t.x,t.y)?.obj));
+        if (!next || next.x !== tp.x || next.y !== tp.y) { ok = false; reason = 'Клади дорогу по номерам'; }
       }
       if (exitActive()) {
         const kind = exitRoadKind() || 'road';
@@ -1565,10 +1658,12 @@
           ensureExitRoad();
           const hit = (state.exitRoad || []).some(t => t.x === tp.x && t.y === tp.y);
           if (!hit) { ok = false; reason = 'Только подсветка тракта до края карты'; }
-        }
+        } else if (state.buildMode === 'road') { ok = false; reason = 'Нужна каменная мостовая'; }
       }
-      if ((state.buildMode === 'road' || state.buildMode === 'stone_road') && !guideActive() && !exitActive()) {
-        r.roadPreview = TE.Logistics.planClickPath(map, tp.x, tp.y, canLayGuide) || null;
+      if (ok && (state.buildMode === 'road' || state.buildMode === 'stone_road') && !guideActive() && !exitActive()) {
+        const plan = clickRoadPlan(state.buildMode,tp.x,tp.y);
+        r.roadPreview = plan.path;
+        if (plan.why) { ok = false; reason = plan.why; }
       } else r.roadPreview = null;
       const type = state.buildMode, def = TE.BUILDINGS[type];
       const block = def.isRoad ? tutorialPlaceBlock(type, tp.x, tp.y) : siteBlock(type, tp.x, tp.y)?.[1];
@@ -1636,7 +1731,7 @@
     for (const w of r.workers) {
       if (w.inHut || w.insideUid || !fog.get(Math.floor(w.x), Math.floor(w.y))) continue;
       if (building && r.behindBuilding(w, building)) continue;
-      const p = r.toScreen(w.x, w.y);
+      const p = r.workerScreen(w);
       if (tree && tree.baseY > p.y + 0.5) continue;
       if (Math.abs(wx - p.x) > 22 || wy < p.y - 66 || wy > p.y + 10) continue;
       // Over a wall, accept only the visible worker, not empty space around the pose.
@@ -1648,7 +1743,7 @@
   }
   function onWorkerClick(w) {
     const stalled = w.state === 'idle' && !w.movePath && !(w.resting && w.inHut) && (!w.wd || simLast - (w.wd.m || 0) > 2000);   // стоит на месте дольше 2 с
-    if (stalled) { restWorker(w, 'click'); if (r.addPopup) r.addPopup(w.x, w.y, 'В хижину', 'home', '#ffe7b0'); renderUI(); }
+    if (stalled && !w.pendingJob) { restWorker(w, 'click'); if (r.addPopup) r.addPopup(w.x, w.y, 'В хижину', 'home', '#ffe7b0'); renderUI(); }
     else showToast('Рабочий №' + w.id + ': ' + workerStatusText(w), 'info');
   }
 
@@ -1695,53 +1790,28 @@
   }
   $('cancelBuild').addEventListener('click', () => setBuildMode(null));
 
-  // A road touching a second disconnected wall is not a route for a worker.
-  // Seed the plan from the whole contiguous bridge network, not from any road.
   function bridgeRoads() {
-    const { x, y } = bridgeGate();
-    const road = (x, y) => TE.Logistics.isPathTile(map, x, y);
-    const cells = [], seen = new Set();
-    function add(x, y) {
-      const t = map.at(x, y);
-      if (t && road(x, y) && !seen.has(t)) { seen.add(t); cells.push(t); }
-    }
-    add(x, y);
-    for (const t of cells) { add(t.x+1,t.y); add(t.x-1,t.y); add(t.x,t.y+1); add(t.x,t.y-1); }
-    return cells;
+    return [...TE.Logistics.roadNetwork(map).bridge];
   }
   function onNetwork(b, roads) {
     return TE.Logistics.roadTouches(map,b).some(p => roads.includes(map.at(p.x,p.y)));
   }
-  function approach(b, starts = bridgeRoads()) {
-    const goals = new Set(TE.Logistics.neighborsOf(b).map(p => p.x + ',' + p.y));
-    const raw = TE.Logistics.shortest(map, starts, goals, (x,y) =>
-      !(x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) &&
-      (TE.Logistics.isPathTile(map, x, y) || canLayOpen(x,y)));
-    return raw && raw.filter(t => !TE.Logistics.isPathTile(map,t.x,t.y));
+  function approach(b, starts = bridgeRoads(), planned) {
+    return TE.Logistics.planApproach(map,starts,b,canLayOpen,planned);
   }
   function tutorialConnection(goal) {
     if (!goal || goal.type !== 'build' || goal.id === 'workers_hut') return null;
     const b = map.buildings.find(t => t.type === goal.id);
     return b && buildingNeedsRoadLink(b) ? b : null;
   }
-  function buildingNeedsRoadLink(b) {
+  function buildingNeedsRoadLink(b, network) {
     if (!b || !b.def || b.def.isRoad) return false;
-    if (b.type === 'forester_hut') return false;
-    if (b.type === 'storage') {
-      const hq = map.buildings.find(x => x.type === 'forester_hut');
-      if (hq && !TE.Logistics.pathBetween(map, b, hq)) return true;
-      return storageBridgeGap(b);
-    }
-    if ((getActiveTutorialAllowed() || (state.era === 1 && isHome(b))) && !onNetwork(b,bridgeRoads())) return true;
-    return !TE.Logistics.linkedToHub(map, b);
+    if (b.type === 'forester_hut' && preIncome()) return false;
+    return !TE.Logistics.linkedToHub(map,b,network);
   }
-  // t68u/spendlock: до первого дохода шаг «Склад и дорога» закрывается, только когда от склада есть дорога до моста.
-  // Склад, который касается только штаба, но не учебной дороги, — «разрыв»: дорогу к мосту тоже можно проложить кнопкой/кликом по плану.
   function storageBridgeGap(b) {
-    return !!(b && b.type === 'storage' && preIncome() && !storageLinked(b));
+    return !!(b && b.type === 'storage' && preIncome() && !storageLinked());
   }
-  // A single continuous approach keeps both sides of the depot reachable.
-  // Merely touching opposite walls of a building does not join two roads.
   function settlementSpine() {
     const hq = map.buildings.find(b => b.type === 'forester_hut');
     // Approach the outer face: the short inner route can be boxed in by
@@ -1749,39 +1819,46 @@
     const north = (x,y) => y <= hq.y + hq.h + 1 && canLayOpen(x,y) && x >= hq.x + hq.w - (y < hq.y ? 1 : 0);
     return TE.Logistics.planGuide(map, bridgeGate(), hq, north);
   }
-  function storageBridgePlan(b) {
-    const spine = settlementSpine();
-    const missing = spine.filter(p => !TE.Logistics.isPathTile(map, p.x, p.y));
-    if (missing.length && TE.Logistics.neighborsOf(b).some(n => spine.some(p => n.x === p.x && n.y === p.y))) return missing;
-    const bridge = map.tiles.filter(t => t.obj === TE.OBJ.BRIDGE);
-    if (!bridge.length) return null;
-    const y0 = Math.min(...bridge.map(t => t.y)), top = bridge.filter(t => t.y === y0);
-    const x0 = Math.min(...top.map(t => t.x)), x1 = Math.max(...top.map(t => t.x));
-    return TE.Logistics.planLinkPath(map, b, { x: x0, y: y0, w: x1 - x0 + 1, h: 1 }, canLayOpen);
-  }
-  function roadLinkFrom(b) {
-    if (!b) return null;
-    if (b.type === 'storage') return map.buildings.find(x => x.type === 'forester_hut') || null;
-    return TE.Logistics.hub(map);
+  function storageBridgePlan(b, network) {
+    const {bridge,hq} = network;
+    // Keep the guided outer street from step 5: it leaves space for the
+    // next workshops. A restored settlement can need two separate repairs.
+    if (preIncome()) {
+      const spine = settlementSpine();
+      const missing = spine.filter(p => !TE.Logistics.isPathTile(map,p.x,p.y));
+      if (missing.length && TE.Logistics.neighborsOf(b).some(n =>
+        spine.some(p => n.x === p.x && n.y === p.y))) return missing;
+    }
+    function join(first,second) {
+      const path = approach(first,bridge);
+      if (!path || !second) return path;
+      const planned = new Set(path.map(p => map.at(p.x,p.y)));
+      const rest = approach(second,bridge,planned);
+      return rest && path.concat(rest);
+    }
+    const viaHq = hq && join(hq,b), viaDepot = join(b,hq);
+    return !viaDepot || (viaHq && viaHq.length < viaDepot.length) ? viaHq : viaDepot;
   }
   function roadLinkPlan(b) {
-    if (!buildingNeedsRoadLink(b)) return null;
-    if (storageBridgeGap(b)) { const bp = storageBridgePlan(b); if (bp && bp.length) return bp; }
-    if (getActiveTutorialAllowed() || (state.era === 1 && isHome(b))) {
-      const path = approach(b);
-      if (path && path.length) return path;
-    }
-    const from = roadLinkFrom(b);
-    if (!from) return null;
-    return TE.Logistics.planLinkPath(map, from, b, canLayOpen);
+    const net = TE.Logistics.roadNetwork(map);
+    if (!buildingNeedsRoadLink(b,net)) return null;
+    if (b.type === 'storage') return storageBridgePlan(b,net);
+    if (isHome(b) || b === net.hq) return approach(b,net.bridge);
+    return approach(b,net.supply.size || !net.hq ? net.supply : TE.Logistics.neighborsOf(net.hq));
   }
   function updateRoadPreviewForSelection() {
-    if (state.buildMode || guideActive() || exitActive()) return;
-    if (!selected || !buildingNeedsRoadLink(selected)) {
-      r.roadPreview = null;
-      return;
-    }
-    r.roadPreview = roadLinkPlan(selected);
+    if (state.buildMode) return;
+    r.roadPreview = selected && !guideActive() ? roadLinkPlan(selected) : null;
+  }
+  function roadOffer(b) {
+    if (!b || !map.buildings.includes(b) || !buildingNeedsRoadLink(b) || guideActive()) return null;
+    const path = roadLinkPlan(b), cost = roadLinkCost(path);
+    const allowed = isBuildAllowedByTutorial('road') && (!preIncome() || b.type === 'storage' || b.type === 'loading');
+    const why = !allowed ? 'Дороги откроются по заданию Гордея.' :
+      !path?.length ? 'Для дороги нет прохода. Освободи клетки между зданием и сетью.' :
+      !canAfford(cost) ? 'Не хватает: ' + missingText(cost) + '.' :
+      isCoinSpendBlockedByTutorial(cost,'build','road') ? 'Оставь 35 монет на Погрузочный пункт.' : '';
+    return {path,cost,why,manual:allowed && !exitActive()};
   }
   function roadLinkCost(path) {
     if (!path || !path.length) return null;
@@ -1792,21 +1869,15 @@
     return out;
   }
   function layRoadLinkForBuilding(b) {
-    if (!isBuildAllowedByTutorial('road')) { showTutorialLockToast(); return; }
-    const path = roadLinkPlan(b);
-    if (!path || !path.length) {
-      showToast('Нет прохода для дороги', 'error', 'Путь перекрыт. Попробуй вручную или снеси преграду.');
-      return;
-    }
-    const cost = roadLinkCost(path);
-    if (cost && Object.keys(cost).length && !canAfford(cost)) {
-      showToast('Не хватает монет', 'error', missingText(cost));
-      return;
-    }
+    const offer = roadOffer(b);
+    if (!offer) return false;
+    if (offer.why) { showToast('Дорогу пока не построить','error',offer.why); return false; }
+    const {path} = offer;
+    if (!path.every(p => TE.canPlaceBuilding(map,fog,'road',p.x,p.y).ok)) return false;
     const laid = paveList('road', path);
-    if (laid && buildingNeedsRoadLink(b)) showToast('Связи всё ещё нет', 'error', 'Дорога легла не до склада. Освободи клетки на пути или проложи остаток вручную.');
     updateRoadPreviewForSelection();
     renderInfoCard();
+    return laid === path.length && !buildingNeedsRoadLink(b);
   }
   function startManualRoad() {
     if (!isBuildAllowedByTutorial('road')) { showTutorialLockToast(); return; }
@@ -1933,6 +2004,8 @@
     const now = simLast;
     for (const w of r.workers) {
       if (w.commute === 'toJob' || w.commute === 'toHome') { w.commuteWait = true; w.nextPlan = 0; replanCommute(w, now); continue; }
+      if (w.movePhase === 'carry' && validDelivery(w)) continue;
+      if (w.block) w.nextPlan = 0;
       if (w.movePath) {
         if (w.movePhase === 'tree' || w.movePhase === 'stump') w.target = null;
         w.movePath = null; w.pathI = 0; w.movePhase = null; w.state = 'idle'; w.nextPlan = 0;
@@ -1952,8 +2025,34 @@
     } else workerBlock(w, now, w.commute === 'toJob' ? 'no-road-job' : 'no-road-home');
   }
 
+  // One path for pointer preview and click, including tutorial links and
+  // single-tile stone upgrades on an existing dirt street.
+  function clickRoadPlan(type,x,y) {
+    const target = TE.canPlaceBuilding(map,fog,type,x,y);
+    if (!target.ok) return {path:null,why:target.reason};
+    const current = tutorialConnection(TE.QUESTS[quests.i]?.goal);
+    if (current && type === 'road') {
+      const offer = roadOffer(current);
+      if (offer?.path?.some(p => p.x === x && p.y === y)) return {...offer,building:current};
+    }
+    if (preIncome()) {
+      const targets = preIncomeLinkTargets();
+      for (const b of targets) {
+        const offer = roadOffer(b);
+        if (offer?.path?.some(p => p.x === x && p.y === y)) return {...offer,building:b};
+      }
+      if (!targets.some(b => storageBridgeGap(b) && !roadLinkPlan(b)?.length)) {
+        return {path:targets.length ? roadLinkPlan(targets[0]) : null,
+          why:'До первой продажи строй только дорогу к зданию поручения.'};
+      }
+    }
+    const upgrade = type === 'stone_road' && map.at(x,y).obj === TE.OBJ.ROAD_DIRT;
+    const path = upgrade ? [{x,y}] : TE.Logistics.planClickPath(map,x,y,canLayOpen);
+    return {path,why:path?.length ? '' : 'Путь перекрыт водой, лесом, зданиями или туманом.'};
+  }
   function layOptimalRoad(type, x, y) {
-    if (!TE.BUILDINGS[type]?.isRoad || contentLock(TE.BUILDINGS[type])) return;
+    const def = TE.BUILDINGS[type];
+    if (!def?.isRoad || contentLock(def) || (def.reqTech && !hasTech(def.reqTech))) return;
     if (!isBuildAllowedByTutorial(type)) { showTutorialLockToast(); return; }
     if (type === 'rail') {
       const path = TE.Logistics.planRailPath(map, x, y, canLayOpen);
@@ -2000,49 +2099,10 @@
       paveList(type, state.exitRoad);
       return;
     }
-    const pending = tutorialConnection(TE.QUESTS[quests.i]?.goal);
-    if (pending && type === 'road') {
-      const path = roadLinkPlan(pending);
-      if (path && path.some(t => t.x === x && t.y === y)) { layRoadLinkForBuilding(pending); return; }
-    }
-    const clicked = map.at(x, y);
-    if (clicked && clicked.obj === TE.OBJ.BUILDING && clicked.building) {
-      showToast('Здесь нет места', 'error', 'Проложи дорогу в обход здания.');
-      return;
-    }
-    // t68u: до первого дохода — только дорога, без которой не обойтись (к складу или пункту): клик по её клетке кладёт её целиком
-    // страховка от тупика: склад не связан с мостом, а плана дороги нет — тогда замок не мешает, дорогу кладут вручную как раньше
-    const gapNoPlan = map.buildings.some(b => storageBridgeGap(b) && !(roadLinkPlan(b) || []).length);
-    if (preIncome() && !gapNoPlan) {
-      const targets = preIncomeLinkTargets();
-      for (const b of targets) {
-        const plan = roadLinkPlan(b);
-        if (plan && plan.some(t => t.x === x && t.y === y)) { r.roadPreview = null; paveList(type, plan); return; }
-      }
-      showToast('Лишняя дорога закрыта', 'error', targets.length
-        ? `Пока Погрузочный пункт не стоит, монеты взять негде. Клади только подсвеченную дорогу к «${targets[0].def.name}» — или кнопка «Проложить дорогу» в его карточке.`
-        : 'Пока Погрузочный пункт не стоит, монеты взять негде, поэтому дороги — только к зданию задания. Сначала поставь его вплотную к дороге.');
-      if (targets[0]) r.roadPreview = roadLinkPlan(targets[0]);
-      return;
-    }
-    let path = TE.Logistics.planClickPath(map, x, y, canLayOpen);
-    if (!path) {
-      const blocked = TE.Logistics.planClickPath(map, x, y, (px, py) => {
-        const t = map.at(px, py);
-        if (!t || t.terrain === TE.TERRAIN.WATER || t.obj === TE.OBJ.BRIDGE) return false;
-        if (t.obj === TE.OBJ.BUILDING) return true;
-        return canLayGuide(px, py);
-      });
-      const names = [];
-      for (const p of blocked || []) {
-        const t = map.at(p.x, p.y);
-        if (t && t.building) names.push(t.building.def.name);
-      }
-      showToast('Нет места для дороги', 'error', names.length ? `Снеси: ${[...new Set(names)].join(', ')}.` : 'Путь перекрыт водой, лесом или туманом.');
-      return;
-    }
-    if (!path.length) { showToast('Эта клетка уже на дороге', 'info'); return; }
+    const {path,why,building} = clickRoadPlan(type,x,y);
+    if (why) { r.roadPreview = path; showToast('Дорогу не построить','error',why); return; }
     r.roadPreview = null;
+    if (building) { layRoadLinkForBuilding(building); return; }
     paveList(type, path);
   }
   // Пока шаг обучения — «поставь это здание», другие клетки не принимаются: игрок не тратит монеты
@@ -2438,7 +2498,8 @@
     if (!(resKey === 'logs' && qty === 10 && baseCoins === 15) &&
         !(resKey === 'beams' && qty === 5 && baseCoins === 22)) return;
     if (!hasBuilding('loading')) { showToast('Нужен Погрузочный пункт', 'error'); return; }
-    if (!map.buildings.some(b => b.type === 'loading' && TE.Logistics.linkedToHub(map,b))) {
+    const loadBld = connectedBuilding('loading');
+    if (!loadBld) {
       const dock = map.buildings.find(b => b.type === 'loading');
       showToast('Погрузочный пункт стоит', 'error', (dock && dock.problemText) || 'Проложи дорогу от пункта до штаба или склада.');
       return;
@@ -2455,8 +2516,7 @@
     const earned = payInvoice('coins',sellEarn(baseCoins));
     state.coins += earned;
     state.tradeEarned = (state.tradeEarned || 0) + earned;
-    const loadBld = map.buildings.find(b => b.type === 'loading');
-    TE.soundscape?.reply('reward', r, map.buildings.find(b => b.type === 'loading' && isReady(b)));
+    TE.soundscape?.reply('reward', r, loadBld);
     if (loadBld && r.addPopup) r.addPopup(loadBld.x + 1, loadBld.y + 0.5, `+${earned}`, 'coins', '#ffd56a');
     showToast(`Обоз отправлен в Город: +${earned} {i:coins}`, 'reward');
     renderUI();
@@ -2474,7 +2534,8 @@
   function barterStone(logsQty, stoneOut) {
     if (logsQty !== 25 || stoneOut !== 5 || !hasTech('stone_craft') || !isTradeAllowedByTutorial()) return;
     if (!hasBuilding('stone_market')) { showToast('Построй Рынок камня', 'error'); return; }
-    if (!map.buildings.some(b => b.type === 'stone_market' && TE.Logistics.linkedToHub(map,b))) {
+    const mkt = connectedBuilding('stone_market');
+    if (!mkt) {
       const mkt0 = map.buildings.find(b => b.type === 'stone_market');
       showToast('Рынок стоит', 'error', (mkt0 && mkt0.problemText) || 'Проложи дорогу до штаба или склада и набери 25 брёвен.');
       return;
@@ -2484,7 +2545,6 @@
     state.logs -= logsQty;
     state.stone += stoneOut;
     state.barteredLogs += logsQty;
-    const mkt = map.buildings.find(b => b.type === 'stone_market');
     if (mkt && r.addPopup) r.addPopup(mkt.x + 1, mkt.y + 0.5, `+${stoneOut}`, 'stone', '#d8dee8');
     showToast(`Бартер: −${logsQty} {i:logs} → +${stoneOut} {i:stone}`, 'reward', `Обменяно ${state.barteredLogs} из 250 брёвен.`);
     checkQuest();
@@ -2783,14 +2843,14 @@
       <div class="bcard-act">${action}</div></article>`;
   }
   function tradeHTML(targets) {
-    const hasLoad = hasBuilding('loading');
+    const hasLoad = hasBuilding('loading'), dock = connectedBuilding('loading');
     const beamKeep = beamsReserved();
-    const sellLogsOk = hasLoad && state.logs >= 10;
-    const sellBeamsOk = hasLoad && state.beams >= 5 && !(state.beams - 5 < beamKeep);
+    const sellLogsOk = dock && isTradeAllowedByTutorial() && state.logs >= 10;
+    const sellBeamsOk = dock && isTradeAllowedByTutorial() && state.beams >= 5 && !(state.beams - 5 < beamKeep);
     const arrow = `<span class="xarrow">${U.I('chevron_right')}</span>`;
     const c1 = `<article class="xcard paper${hasLoad ? '' : ' is-locked'}">
-      <h4 class="bcard-name"><span class="xcard-ico">${artHTML('loading')}</span>Погрузочный пункт <span class="pill${hasLoad ? ' pill-ok' : ''}">${hasLoad ? 'Обоз работает' : 'Не построен'}</span></h4>
-      <p class="bcard-desc">${hasLoad ? 'Повозка сама вывозит излишки брёвен. Продай партию вручную, если монеты нужны сейчас.' : 'Построй Погрузочный пункт, чтобы продавать древесину в Город.'}</p>
+      <h4 class="bcard-name"><span class="xcard-ico">${artHTML('loading')}</span>Погрузочный пункт <span class="pill${dock ? ' pill-ok' : ''}">${dock ? 'Есть дорога' : hasLoad ? 'Нет дороги' : 'Не построен'}</span></h4>
+      <p class="bcard-desc">${dock ? 'Повозка сама вывозит излишки брёвен. Продай партию вручную, если монеты нужны сейчас.' : hasLoad ? 'Соедини пункт с сетью дорог.' : 'Построй Погрузочный пункт, чтобы продавать древесину в Город.'}</p>
       <div class="xcard-rows">
         <div class="xrow">${U.cost({ logs: 10 })}${arrow}${U.cost({ coins: sellEarn(15) })}${U.btn('Продать', 'btn-primary btn-sm', sellLogsOk ? 'data-act="sell-logs"' : 'disabled', 'wagon')}</div>
         <div class="xrow" ${beamKeep > 0 && state.beams - 5 < beamKeep ? `title="Резерв ${beamKeep} бруса на развитие"` : ''}>${U.cost({ beams: 5 })}${arrow}${U.cost({ coins: sellEarn(22) })}${U.btn('Продать', 'btn-primary btn-sm', sellBeamsOk ? 'data-act="sell-beams"' : 'disabled', 'wagon')}</div>
@@ -2808,11 +2868,11 @@
       <div class="xrow">${stMax ? `<span class="i-ok"><b>Расширен до ${state.storageCap}</b></span>${U.btn('Готово', 'btn-done btn-sm', 'disabled', 'check')}`
         : `${U.cost(stNx.cost, hasSt ? state : null)}${U.btn(stNx.lock ? 'Закрыто' : 'Расширить', 'btn-primary btn-sm', stOk ? 'data-act="upgrade-storage"' : 'disabled', hasSt && !stNx.lock ? 'arrow_up' : 'lock')}`}</div>
       </article>`;
-    const hasM = hasBuilding('stone_market');
+    const hasM = hasBuilding('stone_market'), market = connectedBuilding('stone_market');
     const c3 = `<article class="xcard paper${hasM ? '' : ' is-locked'}${targets.trade.has('market') ? ' is-target' : ''}">
       <h4 class="bcard-name"><span class="xcard-ico">${artHTML('stone_market')}</span>Рынок камня <span class="pill${state.barteredLogs >= 250 ? ' pill-ok' : ''}">${state.barteredLogs}/250</span></h4>
-      <p class="bcard-desc">${hasM ? 'Меняй брёвна на камень партиями — камень нужен для мостовой.' : `Сначала построй Рынок камня${hasTech('stone_craft') ? '' : ' (нужна технология «Каменное ремесло»)'}.`}</p>
-      <div class="xrow">${U.cost({ logs: 25 }, hasM ? state : null)}${arrow}${U.cost({ stone: barterOut(5) })}${U.btn('Обменять', 'btn-primary btn-sm', hasM && state.logs >= 25 ? 'data-act="barter"' : 'disabled', hasM ? 'scales' : 'lock')}</div>
+      <p class="bcard-desc">${market ? 'Меняй брёвна на камень партиями — камень нужен для мостовой.' : hasM ? 'Соедини рынок с сетью дорог.' : `Сначала построй Рынок камня${hasTech('stone_craft') ? '' : ' (нужна технология «Каменное ремесло»)'}.`}</p>
+      <div class="xrow">${U.cost({ logs: 25 }, hasM ? state : null)}${arrow}${U.cost({ stone: barterOut(5) })}${U.btn('Обменять', 'btn-primary btn-sm', market && hasTech('stone_craft') && isTradeAllowedByTutorial() && state.logs >= 25 ? 'data-act="barter"' : 'disabled', hasM ? 'scales' : 'lock')}</div>
       </article>`;
     const mp = E1.megaProject, items = megaItems(), nDone = items.filter(i => i.cur >= i.max).length, ready = canCompleteMega(), won = state.era >= 2 || state.era1Completed;
     const c4 = `<article class="xcard paper mega${ready && !won ? ' is-ready' : ''}${won ? ' is-won' : ''}">
@@ -2948,7 +3008,7 @@
     let y = Math.min(a.top, pr.top) - th - 12;
     x = Math.max(8, Math.min(innerWidth - tw - 8, x));
     y = Math.max(8, y);
-    const blocks = ['#quest', '#infoCard', '#resbar', '#buildHint'].map(id => $(id)).filter(Boolean);
+    const blocks = ['questBody', 'qToggle', 'infoCard', 'resbar', 'buildHint'].map(id => $(id)).filter(Boolean);
     for (let n = 0; n < 6; n++) {
       const r = { left: x, top: y, right: x + tw, bottom: y + th };
       const hit = blocks.find(el => {
@@ -3121,9 +3181,10 @@
       const n = crewSlots(b), here = crewArrived(b), way = crewCount(b) - here;
       row('Смена', `<span class="${here >= n ? 'i-ok' : 'i-warn'}">${here}/${n} на месте</span>${way ? ` · ${way} в пути` : ''}${here && here < n ? ' · КПД 50%' : ''}`);
     } else if (b.def && b.def.staffSlot) {
-      row('Рабочий', b.staffArrived ? '<span class="i-ok">на месте</span>' : (b.staff ? 'идёт по дороге' : '<span class="i-warn">не привязан</span>'));
+      row('Рабочий', b.staffArrived ? '<span class="i-ok">на месте</span>' : (b.staff ? (b.staffList[0]?.pending ? 'сдаёт брёвна' : 'идёт по дороге') : '<span class="i-warn">не привязан</span>'));
     }
     if (b.problemText) row('Почему стоит', b.problemText);
+    if (isHome(b) && demolishBlockReason(b)) row('Снос', U.esc(demolishBlockReason(b)));
     if (b.def && b.def.maxCount) row('Лимит', `${countBuildings(b.type)} из ${b.def.maxCount}`);
     return `<dl class="i-stats">${rows.join('')}</dl>`;
   }
@@ -3135,25 +3196,17 @@
     const isStorage = b.type === 'storage';
     const lvl = b.level || 1;
     let extra = '', actions = '', roadBlock = '';
-    if (buildingNeedsRoadLink(b)) {
-      const path = roadLinkPlan(b);
-      const n = path ? path.length : 0;
-      const linkCost = path ? roadLinkCost(path) : null;
-      const canRoad = isBuildAllowedByTutorial('road');
-      const afford = !linkCost || !Object.keys(linkCost).length || canAfford(linkCost);
-      const hubName = storageBridgeGap(b) ? 'моста' : ((roadLinkFrom(b) && roadLinkFrom(b).def.name) || 'штаба');
-      if (path && n) {
-        roadBlock = `<div class="i-road-link"><span class="i-up-label">Кратчайшая дорога до ${U.esc(hubName)} · ${n} кл.</span>${U.cost(linkCost, state)}</div>`;
-        actions = U.btn('Проложить дорогу', 'btn-primary', canRoad ? 'data-act="road-link"' : 'disabled', 'road')
-          + U.btn('Вручную', 'btn-secondary', canRoad ? 'data-act="road-manual"' : 'disabled title="По заданию позже"', 'hammer')
-          + actions;
-        if (!afford && canRoad) {
-          roadBlock += `<p class="i-why">${U.I('info')}<span>${U.HELP.coins || 'Не хватает монет на весь путь.'}</span></p>`;
-        }
-      } else {
-        roadBlock = `<div class="i-road-link"><p class="i-why">${U.I('info')}<span>Автопуть не найден — проложи грунтовку сам или освободи клетки.</span></p></div>`;
-        actions = U.btn('Проложить вручную', 'btn-secondary', canRoad ? 'data-act="road-manual"' : 'disabled', 'hammer') + actions;
+    const offer = roadOffer(b);
+    if (offer) {
+      const {path,cost,why,manual} = offer;
+      const target = isHome(b) || b.type === 'forester_hut' ? 'к мосту' :
+        b.type === 'storage' ? 'к мосту и штабу' : 'к сети';
+      if (path?.length) {
+        roadBlock = `<div class="i-road-link"><span class="i-up-label">Дорога ${target} · ${path.length} кл.</span>${U.cost(cost,state)}</div>`;
       }
+      if (why) roadBlock += `<p class="i-why">${U.I('info')}<span>${U.esc(why)}</span></p>`;
+      actions = U.btn('Построить дорогу','btn-primary','data-act="road-link"' + (why ? ' disabled' : ''),'road')
+        + (manual ? U.btn('Вручную','btn-secondary','data-act="road-manual"','hammer') : '');
     }
     if (isStorage) {
       const nx = storageNext();
@@ -3183,7 +3236,7 @@
         <p class="i-why">${U.I('info')}<span>${up.desc}</span></p>`;
       actions = U.btn('Улучшить штаб', 'btn-gold', 'data-act="upgrade-hq"', 'arrow_up') + actions;
     } else if (b.type === 'loading' || b.type === 'stone_market') {
-      // B-12: кнопки «Проложить дорогу» / «Вручную» не затираются (раньше здесь было «actions =»)
+      // B-12: кнопки «Построить дорогу» / «Вручную» не затираются (раньше здесь было «actions =»)
       actions = U.btn(b.type === 'loading' ? 'Продать партию' : 'Обменять на камень', 'btn-secondary', 'data-act="open-trade"', 'scales')
         + U.btn('Строить ещё', 'btn-secondary', `data-act="build-more" data-id="${b.type}"`, 'hammer') + actions;
     } else if (b.def && b.def.maxCount > 1) {
@@ -3192,11 +3245,11 @@
     if (b.def && crewSlots(b) > 1) {
       const last = b.staffList[b.staffList.length - 1];
       const staffBtn = (crewCount(b) < crewSlots(b) ? U.btn(`Привязать рабочего · ${crewCount(b)}/${crewSlots(b)}`, 'btn-primary', 'data-act="assign-staff"', 'workers') : '')
-        + (last ? U.btn(last.arrived ? 'Снять рабочего' : 'Вернуть с дороги', 'btn-secondary', 'data-act="unassign-staff"', 'home') : '');
+        + (last ? U.btn(staffAction(last), 'btn-secondary', 'data-act="unassign-staff"', 'home') : '');
       actions = staffBtn + actions;
     } else if (b.def && b.def.staffSlot) {
       const staffBtn = b.staff
-        ? U.btn(b.staffArrived ? 'Снять рабочего' : 'Вернуть с дороги', 'btn-secondary', 'data-act="unassign-staff"', 'home')
+        ? U.btn(staffAction(b.staffList[0]), 'btn-secondary', 'data-act="unassign-staff"', 'home')
         : U.btn('Привязать рабочего', 'btn-primary', 'data-act="assign-staff"', 'workers');
       actions = staffBtn + actions;
     }
@@ -3217,7 +3270,7 @@
     infoEl.hidden = false;
     fitInfoCard();
   }
-  // B-12 (прим.): длинная карточка уходила под нижнюю панель — кнопки «Проложить дорогу»/«Снести» нельзя было нажать.
+  // B-12 (прим.): длинная карточка уходила под нижнюю панель — кнопки «Построить дорогу»/«Снести» нельзя было нажать.
   // Ограничиваем высоту до верха панели, остальное прокручивается.
   function fitInfoCard() {
     if (infoEl.hidden) return;
@@ -3231,12 +3284,16 @@
   }
   // B-17: журнал заданий тоже не уходит под нижнюю панель (900×640, масштаб 125%) — прокручивается
   function fitQuestPanel() {
-    const q = $('quest'), panel = $('panel');
+    const q = $('questBody'), panel = $('panel');
     if (!q) return;
     const rq = q.getBoundingClientRect();
     const k = q.offsetHeight ? rq.height / q.offsetHeight : 1;
-    const bottom = panel && !panel.hidden ? panel.getBoundingClientRect().top : innerHeight;
-    const v = Math.floor(Math.max(140, (bottom - rq.top - 8) / (k || 1))) + 'px';
+    let bottom = panel && !panel.hidden ? panel.getBoundingClientRect().top : innerHeight;
+    if (!hintEl.hidden) {
+      const hint = hintEl.getBoundingClientRect();
+      if (hint.right > rq.left) bottom = Math.min(bottom, hint.top);
+    }
+    const v = Math.floor(Math.max(80, (bottom - rq.top - 12) / (k || 1))) + 'px';
     if (q.style.maxHeight !== v || q.style.overflowX !== 'hidden') { q.style.maxHeight = v; q.style.overflowY = 'auto'; q.style.overflowX = 'hidden'; }
   }
   addEventListener('resize', () => { fitInfoCard(); fitQuestPanel(); });
@@ -3375,7 +3432,7 @@
     else if (rolling) wagon = coinRow(true, 'Обоз идёт', `Каждые 2,4 с каждый готовый пункт отдаёт 2 бревна и привозит <b>+${per}</b> монет. Готовых пунктов: ${ready.length}. Порог — 18 брёвен, сверх резерва ${keep || 0}.`);
     else if (!ready.length) wagon = coinRow(false, 'Обоз стоит', `${U.esc(docks[0].problemText || 'Нет дороги до склада.')} Когда поедет — <b>+${per}</b> монет за рейс.`);
     else wagon = coinRow(false, 'Обоз ждёт брёвна', `На складе ${Math.floor(state.logs)}${keep ? `, из них ${keep} в резерве` : ''}. Нужно 18 и ещё 2 сверх резерва. Рейс привезёт <b>+${per}</b> монет.`);
-    const manual = hasBuilding('loading')
+    const manual = ready.length
       ? coinRow(true, 'Продажа вручную', `Не сама: вкладка «Торговля и тракт». 10 брёвен → <b>${sellEarn(15)}</b> монет, 5 бруса → <b>${sellEarn(22)}</b> монет.`)
       : '';
     const bits = [];
@@ -3604,12 +3661,20 @@
   const LS_QCOLLAPSED = 'te_era1_questCollapsed';
   let lastQuestHTML = '';
   function setQuestCollapsed(c, save = true) {
+    const t = $('qToggle'), page = $('questBody');
+    if (save) questEl.classList.add('motion');
+    if (c && page.contains(document.activeElement)) t.focus({preventScroll:true});
+    page.inert = c;
     questEl.classList.toggle('is-collapsed', c);
-    const t = $('qToggle');
-    t.innerHTML = U.I(c ? 'chevron_down' : 'chevron_up');
     t.title = c ? 'Развернуть поручение' : 'Свернуть поручение';
+    t.ariaLabel = t.title;
+    t.ariaExpanded = String(!c);
+    if (!c && save) fitQuestPanel();
     if (save) { try { localStorage.setItem(LS_QCOLLAPSED, c ? '1' : '0'); } catch (e) {} }
   }
+  $('qToggle').addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+  });
   $('qToggle').addEventListener('click', () => setQuestCollapsed(!questEl.classList.contains('is-collapsed')));
   questEl.addEventListener('click', e => {
     const b = e.target.closest('[data-bonus]');
@@ -4638,7 +4703,8 @@
     return n;
   }
   function renderFrame(wallNow) {
-    r.guideTiles = guideActive() ? (state.guideRoad || []) : (exitActive() ? (state.exitRoad || []) : (r.roadPreview || null));
+    r.guideTiles = guideActive() ? (state.guideRoad || []) : r.roadPreview || (exitActive() ? state.exitRoad || [] : null);
+    r.guideKind = r.roadPreview ? state.buildMode || 'road' : exitRoadKind();
     if (Math.abs(r.cam.zoom - zoom.target) > 1e-4) {
       const z = r.cam.zoom + (zoom.target - r.cam.zoom) * 0.25;
       applyZoom(Math.abs(z - zoom.target) < 1e-3 ? zoom.target : z);
@@ -4860,6 +4926,9 @@
     for (const w of r.workers) fixW(w, seen);
     for (const b of blds) fixW(b, seen);
     fixW(state, seen);
+    for (const w of r.workers) if (w.movePhase === 'carry' && !validDelivery(w)) {
+      w.movePath = null; w.movePhase = null; w.pathI = 0; w.nextPlan = 0; w.state = 'idle';
+    }
     // A duplicate HQ ID in old saves could put empty cutters inside the HQ
     // instead of their hut. Repair just that invalid spawn before the first
     // frame. Never move people on a road, assigned to a task or carrying cargo.
@@ -4906,12 +4975,12 @@
   window.TE.game.actions = {
     upgradeStorage, sellOrder, barterStone, completeMegaProject, buyTech, openTab, setBuildMode, selectBuilding, buildMore, focusBuilding,
     sendWorkerToWork, sendWorkerToRest, restableCount, assignStaff, unassignStaff, demolishBuilding, upgradeHQ, buyCoal,
-    tryBuildAt, layOptimalRoad, debugArrive, sellBatch, setHoardMega, completeRailMega, setMillMode,
+    tryBuildAt, layOptimalRoad, layRoadLinkForBuilding, debugArrive, sellBatch, setHoardMega, completeRailMega, setMillMode,
     replayDialog: () => { const q = TE.QUESTS[quests.i]; if (q && q.dialog) openTorvaldDialog(q.dialog, q.title); },
   };
   window.TE.game.sel = {
-    countBuildings, hasBuilding, hasTech, workersFree, workersUsed, BLOCK_TEXT, activeCuttersCount, workshopWorkersUsed, workersFreeForBuilding, staffedCount,
-    canDemolish, isReady, isSendAllowed, questGoal: () => { const q = TE.QUESTS[quests.i]; return q && q.goal ? q.goal.type : ''; },
+    countBuildings, hasBuilding, connectedBuilding, hasTech, workersFree, workersUsed, BLOCK_TEXT, activeCuttersCount, workshopWorkersUsed, workersFreeForBuilding, staffedCount,
+    canDemolish, demolishBlockReason, isReady, isSendAllowed, cutterReady, roadOffer, staffAction, questGoal: () => { const q = TE.QUESTS[quests.i]; return q && q.goal ? q.goal.type : ''; },
     logsReserved, logReserveNote, beamsReserved, nextMilestone, sellEarn, exportEarn, barterOut, stoneRidgeBonus,
     canAfford, canCompleteMega, megaItems, questItems, buildCardInfo, countRoadTiles, formatCost, missingText, thumb, artHTML,
     isBuildAllowedByTutorial, isTechAllowedByTutorial, isTradeAllowedByTutorial, selected: () => selected,

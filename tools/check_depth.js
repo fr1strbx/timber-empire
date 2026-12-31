@@ -206,10 +206,16 @@ function commute() {
   const {r,state,map,fog,actions}=g;
   const hut=map.at(28,12).building, shop=map.at(34,15).building;
   if (actions.assignStaff(shop)) throw Error('disconnected assignment');
-  for (const [x,y] of [[30,13],[32,13],[33,13],[33,14],[33,15]]) {
+  const pave=(x,y)=>{
     if (!TE.canPlaceBuilding(map,fog,'road',x,y).ok) throw Error('bad road site');
     TE.placeBuilding(map,'road',x,y);
-  }
+  };
+  for (const [x,y] of [[30,13],[32,13],[33,13],[33,14],[33,15]]) pave(x,y);
+  // This original street links the hut and workshop but stops short of
+  // the bridge. Only the current rules warn about the missing forest route.
+  if (TE.Logistics.roadNetwork && TE.Logistics.problemOf(map,state,hut)?.code !== 'no-road')
+    throw Error('false forest connection');
+  for (const y of [16,17,18]) pave(33,y);
   fog.recompute(); view(32,14,.6); tick(50);
   const path=TE.Logistics.pathBetween(map,hut,shop), before=shop.problemCode;
   if (hut.problemCode || !actions.assignStaff(shop)) throw Error('connected assignment');

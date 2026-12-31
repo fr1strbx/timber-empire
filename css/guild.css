@@ -117,10 +117,22 @@ body :is(button,a,[tabindex],input,textarea,select):focus-visible {
 .res.is-warn .res-bar i { background:#ad561f }
 #zoomCtl .btn-icon,.cl-dbtn { color:#ffe7b3; background-color:#27130870 }
 #zoomCtl .btn-icon:hover,.cl-dbtn:hover:not(:disabled) { background:#985d2e; color:#fff6e1 }
-#quest.paper,#infoCard.paper,.tv-main.paper {
+#questBody.paper,#infoCard.paper,.tv-main.paper {
   background:var(--folio); border:2px solid #4a270f; border-radius:8px; box-shadow:var(--leaf),var(--binding); outline:none;
 }
-#quest::before { height:6px; top:0; left:11px; right:11px; background:var(--vine) center/130px 11px no-repeat; box-shadow:none; border:0 }
+/* The scroll tab travels with the page, outside its scrolling surface. */
+#qToggle {
+  position:absolute; right:calc(100% - 3px); top:8px; width:43px; height:64px; padding:5px 5px 5px 2px;
+  display:grid; justify-items:center; align-content:center; gap:4px; cursor:pointer; touch-action:manipulation;
+  background:var(--timber); border:1px solid #281407; border-radius:12px 0 0 12px; box-shadow:var(--mortise);
+}
+#qToggle .ico-scroll { width:25px; height:25px }
+#qToggle .ico-chevron_right { width:17px; height:17px; transition:transform .24s ease }
+#qToggle[aria-expanded=false] .ico-chevron_right { transform:rotate(180deg) }
+#qToggle:hover { filter:brightness(1.18) }
+#qToggle:active { filter:brightness(.9) }
+#qToggle:focus-visible { outline:3px solid #ffdf84; outline-offset:2px }
+#questBody::before { height:6px; top:0; left:11px; right:11px; background:var(--vine) center/130px 11px no-repeat; box-shadow:none; border:0 }
 .q-head,.tv-head,.w-h { border-bottom:1px solid #a170365c; padding-bottom:5px }
 .q-title,.tv-name,.i-title,.w-h,.tcard-name,.bcard-name { color:#402512 }
 .q-title { font-size:18px; margin:7px 0 4px }
@@ -237,7 +249,8 @@ body :is(button,a,[tabindex],input,textarea,select):focus-visible {
   .h-ico { width:21px; height:21px }
   #panel .p-body { grid-template-columns:repeat(2,minmax(136px,1fr)); margin-top:0 }
   #panel.tab-trade .p-body,#panel.tab-trade .p-body:has(>:nth-child(5)) { grid-template-columns:minmax(236px,1fr) }
-  #quest.paper { right:8px; max-width:calc(100vw - 86px); overflow:auto }
+  #quest { --edge:8px }
+  #quest .q-actions { flex-wrap:wrap }
   #infoCard.paper { max-width:calc(100vw - 92px); left:77px; overflow:auto }
   body:has(#infoCard:not([hidden]):not(.hidden)) #quest { visibility:hidden }
   #torvaldModal { left:75px; translate:0 0; width:min(458px,calc(100vw - 87px)); bottom:42vh }
@@ -268,7 +281,8 @@ body :is(button,a,[tabindex],input,textarea,select):focus-visible {
 }
 @media(max-height:760px) and (max-width:720px) {
   #zoomCtl { flex-flow:row nowrap; top:70px; left:6px }
-  #quest.paper,#infoCard.paper { top:124px }
+  #quest,#infoCard.paper { top:124px }
+  #quest { width:min(261px,calc(100vw - 112px)) }
   #cloudDock.wood { max-height:calc(60vh - 196px); overflow:auto; scrollbar-width:none }
 }
 @media(prefers-reduced-motion:reduce) {

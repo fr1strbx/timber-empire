@@ -33,6 +33,62 @@ TE.Logistics = (function () {
     return neighborsOf(b).filter(p => isPathTile(map, p.x, p.y));
   }
 
+  // Only adjacent road cells join components. Entering one side of a lot
+  // does not make an isolated strip along the opposite wall reachable.
+  function connectedRoads(map, starts) {
+    const cells = new Set();
+    const add = (x,y) => { if (isPathTile(map,x,y)) cells.add(map.at(x,y)); };
+    for (const p of starts) add(p.x,p.y);
+    for (const t of cells) for (const [dx,dy] of DIRS) add(t.x+dx,t.y+dy);
+    return cells;
+  }
+  function touches(map,b,roads) {
+    return !!b && neighborsOf(b).some(p => roads.has(map.at(p.x,p.y)));
+  }
+  function roadNetwork(map) {
+    const br = map.bridge;
+    const bridge = connectedRoads(map,br ? [{x:br.x,y:Math.floor(br.y0)}] : []);
+    const hq = map.buildings.find(b => b.type === 'forester_hut');
+    const local = !touches(map,hq,bridge) && hq;
+    // A broken bridge approach stops forestry, not trade within an intact
+    // town. Keep the HQ fallback until a warehouse connects to the HQ.
+    let supply = local ? connectedRoads(map,roadTouches(map,hq)) : bridge;
+    const depot = map.buildings.find(b => b.type === 'storage' && touches(map,b,supply));
+    if (local && depot) {
+      supply = connectedRoads(map,roadTouches(map,depot).filter(p => supply.has(map.at(p.x,p.y))));
+    }
+    return {bridge, hq, supply, depot};
+  }
+
+  // 0–1 search. Entering an existing road costs zero, new ground costs
+  // one cell. This also finds a one-cell repair in a long broken street.
+  function planApproach(map, starts, b, canStep, planned = new Set()) {
+    const goals = new Set(neighborsOf(b).map(p => map.at(p.x,p.y)));
+    const parent = new Map(), paid = new Set();
+    let current = [], next = [];
+    function visit(x,y,from) {
+      const t = map.at(x,y);
+      if (!t || parent.has(t) || (x >= b.x && x < b.x+b.w && y >= b.y && y < b.y+b.h)) return;
+      if (isPathTile(map,x,y) || planned.has(t)) current.push(t);
+      else if (canStep(x,y)) { next.push(t); paid.add(t); }
+      else return;
+      parent.set(t,from);
+    }
+    for (const s of starts) visit(s.x,s.y,null);
+    while (current.length || next.length) {
+      for (const p of current) {
+        if (goals.has(p)) {
+          const path = [];
+          for (let t = p; t; t = parent.get(t)) if (paid.has(t)) path.push({x:t.x,y:t.y});
+          return path.reverse();
+        }
+        for (const [dx,dy] of DIRS) visit(p.x+dx,p.y+dy,p);
+      }
+      current = next; next = [];
+    }
+    return null;
+  }
+
   function shortest(map, starts, goalSet, stepOk) {
     const q = [];
     const prev = new Map();
@@ -96,26 +152,24 @@ TE.Logistics = (function () {
   }
 
   function hub(map) {
-    const hq = map.buildings.find(b => b.type === 'forester_hut');
-    const storage = map.buildings.find(b => b.type === 'storage');
-    // Склад становится хабом, только когда он уже соединён со штабом. Иначе старые цеха не гаснут.
-    if (storage && hq && pathBetween(map, storage, hq)) return storage;
-    return hq || storage || null;
+    const {depot,hq} = roadNetwork(map);
+    return depot || hq || map.buildings.find(b => b.type === 'storage') || null;
   }
 
   // Кратчайшая новая дорога от уже лежащей сети (или штаба) до клетки клика.
   function planClickPath(map, tx, ty, canStep) {
     const O = TE.OBJ;
-    const starts = [];
-    for (const t of map.tiles) {
-      if (TE.isRoadObj(t.obj) || t.obj === O.BRIDGE) starts.push(t);
-    }
+    // A disconnected stub may be crossed for free, but cannot supply
+    // the first cell of a new street by itself.
+    const {bridge,supply} = roadNetwork(map);
+    const starts = map.tiles.filter(t => bridge.has(t) || supply.has(t));
     if (!starts.length) {
       const hq = map.buildings.find(b => b.type === 'forester_hut') || map.buildings.find(b => b.type === 'workers_hut');
       if (hq) for (const p of neighborsOf(hq)) starts.push(p);
     }
     if (!starts.length) return null;
-    const step = (x, y) => (x === tx && y === ty) || canStep(x, y) || isPathTile(map, x, y);
+    const step = (x, y) => canStep(x, y) || isPathTile(map, x, y);
+    if (!step(tx,ty)) return null;
     const path = shortest(map, starts, new Set([key(tx, ty)]), step);
     if (!path) return null;
     return path.filter(p => {
@@ -186,16 +240,18 @@ TE.Logistics = (function () {
     return tiles.length ? tiles : null;
   }
 
-  function linkedToHub(map, b) {
-    const h = hub(map);
-    if (!b || !h || b === h) return true;
-    if (b.type === 'storage' || b.type === 'forester_hut') return true;
-    return !!pathBetween(map, b, h);
+  function linkedToHub(map, b, network = roadNetwork(map)) {
+    if (!b) return false;
+    const {bridge,hq,supply} = network;
+    if (b.type === 'storage') return touches(map,b,bridge) && (!hq || touches(map,hq,bridge));
+    if (b.type === 'workers_hut' || b.type === 'tenement' || b.type === 'forester_hut')
+      return touches(map,b,bridge);
+    return touches(map,b,supply);
   }
 
   const TEXT = {
     'no-road': 'Простаивает: нет дороги до склада. Проложи путь от хижины рабочих до этого здания и дальше до склада (пока склада нет — до хижины лесника).',
-    'no-worker': 'Простаивает: нет рабочего. Привяжи человека — он бросит рубку и дойдёт по дороге.',
+    'no-worker': 'Простаивает: нет рабочего. Привяжи человека к зданию. Если он несёт брёвна, то сначала сдаст их на склад.',
     'en-route': 'Рабочий идёт по дороге. Чем длиннее путь, тем дольше ждать.',
     'no-logs': 'Простаивает: нет брёвен. Это ожидание сырья, не поломка.',
     'full': 'Склад полон. Продай излишки или расширь склад.',
@@ -218,17 +274,20 @@ TE.Logistics = (function () {
   };
 
   // Дорога и поломка — красные. Нет сырья — жёлтое ожидание. Пункт и рынок работают без рабочего.
-  function problemOf(map, state, b, logsReserved) {
+  function problemOf(map, state, b, logsReserved, network = roadNetwork(map)) {
     if (!b || !b.def) return null;
     const crew = !!b.def.staffSlot && b.type !== 'loading' && b.type !== 'stone_market';
-    // Пакет 4: хижина, не касающаяся ни одной дороги (когда дороги уже есть), — «нет дороги»: её рабочим не выйти
     if (b.type === 'workers_hut' || b.type === 'tenement') {
-      const anyRoad = map.tiles.some(t => TE.isRoadObj(t.obj));
-      return anyRoad && !roadTouches(map, b).length ? pack('no-road', 'red') : null;
+      if (linkedToHub(map,b,network)) return null;
+      return { ...pack('no-road','red'), text:'Дровосекам не пройти к лесу. Соедини эту хижину с мостом непрерывной дорогой.' };
+    }
+    if (b.type === 'storage') {
+      if (linkedToHub(map,b,network)) return null;
+      return { ...pack('no-road','red'), text:'Соедини склад, штаб и мост одной дорогой. Разные стены здания не соединяют улицы.' };
     }
     const tracked = crew || b.type === 'loading' || b.type === 'stone_market';
     if (!tracked) return null;
-    if (!linkedToHub(map, b)) return pack('no-road', 'red');
+    if (!linkedToHub(map, b, network)) return pack('no-road', 'red');
     if ((b.type === 'pulp_mill' || b.type === 'rail_station') && !b.railOk) return pack('no-rail', 'red');   // railOk ставит main.js раз в секунду
     if (crew && !crewCount(b)) return pack('no-worker', 'red');
     if (crew && !crewArrived(b)) return pack('en-route', null);
@@ -305,5 +364,5 @@ TE.Logistics = (function () {
     return out.reverse();
   }
 
-  return { shortest, crewSlots, crewList, crewCount, crewArrived, isCrew, crewEff, isForestTile, isWalkTile, walkRoute, isPathTile, neighborsOf, roadTouches, pathBetween, planGuide, planClickPath, planRailPath, railPathBetween, planLinkPath, roadPathSteps, pathRoute, hub, linkedToHub, problemOf, ready, TEXT, SHORT };
+  return { shortest, crewSlots, crewList, crewCount, crewArrived, isCrew, crewEff, isForestTile, isWalkTile, walkRoute, isPathTile, neighborsOf, roadTouches, pathBetween, planGuide, planClickPath, planRailPath, railPathBetween, planLinkPath, roadPathSteps, pathRoute, hub, linkedToHub, problemOf, ready, TEXT, SHORT, roadNetwork, planApproach };
 })();

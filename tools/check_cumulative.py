@@ -5,6 +5,7 @@ changes, update the corresponding source and its regression inventory together.
 """
 from hashlib import sha256
 from pathlib import Path
+import json
 import re
 import subprocess
 
@@ -18,32 +19,47 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT)
 
 
-def verify(rev, *paths):
+def verify(rev, *paths, revised=()):
     files = git('ls-tree', '-r', '--name-only', '-z', rev, '--', *paths).split(b'\0')[:-1]
     if not files:
         raise SystemExit('Missing reference ' + rev)
     names = [name.decode() for name in files]
     refs = [line.split()[2] for line in git('ls-tree', '-r', '-z', rev, '--', *paths).split(b'\0')[:-1]]
     current = git('hash-object', '--', *names).splitlines()
-    if refs != current:
-        raise SystemExit('Changed approved files: ' + str([name for name, a, b in zip(names, refs, current) if a != b]))
-    print(rev[:7], 'identical source blobs:', len(names))
-    return set(names)
+    changes = {name for name, a, b in zip(names, refs, current) if a != b}
+    if changes != set(revised):
+        raise SystemExit('Unexpected source differences: ' + str(changes.symmetric_difference(revised)))
+    print(rev[:7], 'identical source blobs:', len(names)-len(changes))
+    return set(names) - changes
 
 
 # V4 art, metadata and atmospheric geometry. Later road and gameplay changes
 # in the renderer are pinned separately against the reviewed V5 tree.
 verify(V4, 'assets/buildings', 'assets/ui/thumbs', 'assets/ui/thumbs.json',
        'art/cohesion', 'art/manifest.json', 'js/environment.js', 'js/fog-worker.js')
+# Only the 58 active frames are replaced. The motion tests cover the
+# additional views and mill atlas. Legacy character fallbacks remain pinned.
+motion = json.loads((ROOT / 'art/motion-runtime.json').read_text())
+old = set(git('ls-tree','-r','--name-only',V5,'--','assets/characters').decode().splitlines())
+workers = {info['path'] for info in motion.values()} & old
+if len(workers) != 58 or not all(Path(name).name.startswith('worker2_') for name in workers):
+    raise SystemExit('Incorrect worker replacements')
 art = verify(V5, 'assets', 'art', 'assets_data.js', 'js/render.js', 'js/config.js',
-             'js/logistics.js', 'js/windows/widgets.js', 'js/mapgen.js', 'js/fog.js', 'js/assets.js')
+             'js/logistics.js', 'js/windows/widgets.js', 'js/mapgen.js', 'js/fog.js', 'js/assets.js',
+             revised=workers | {'assets/README.md','assets/inventory.tsv','assets_data.js','js/config.js','js/render.js','js/logistics.js'})
 # core.js and defs.js now distinguish saved era access from advancement.
 # Exercise their actions in check_release.js and verify their versioned URLs below.
 if len([n for n in art if re.fullmatch(r'assets/terrain/roads/road_(stone|dirt)_\d\d.png', n)]) != 32:
     raise SystemExit('Expected both road families')
 verify(LIVE, 'assets/audio', 'assets/ui/icons', 'assets/ui/guild', 'assets/ui/torvald.png',
        'css', 'js/audio-files.js', 'js/audio-settings.js', 'js/audio.js', 'js/soundscape.js',
-       'js/icons_data.js', 'js/ui.js')
+       'js/icons_data.js', 'js/ui.js',
+       revised={'css/guild.css','css/ui.css','js/audio.js','js/soundscape.js'})
+# The tutorial uses the text on the road action. All numerical definitions stay intact.
+config = git('show',V5+':js/config.js').decode().replace('«Проложить дорогу»','«Построить дорогу»')
+if config != (ROOT/'js/config.js').read_text():
+    raise SystemExit('Unexpected balance or scenario change')
+verify('a73363e249ad7f9f54a506e680e2920a425dc078','js/cloud.js','js/windows/core.js','backend')
 html = (ROOT / 'index.html').read_text()
 for path in git('diff', '--name-only', LIVE, '--', '*.js', '*.css').decode().splitlines():
     if path.startswith('tools/') or path.startswith('art/'):

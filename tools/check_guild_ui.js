@@ -115,7 +115,8 @@ async function test(browser, [width,height,deviceScaleFactor]) {
     const fenced=await p.evaluate(()=>{uiFixture.hold=true;return uiFixture.claims===1;});
     await p.waitForFunction(()=>uiFixture.redraw!==undefined);
     await click('#tvSkip');
-    await click('#qToggle'); assert(!await visible('#qHint'));
+    await click('#qToggle'); await p.locator('#qHint').waitFor({state:'hidden'});
+    assert(await p.evaluate(()=>questBody.inert && qToggle.getAttribute('aria-expanded')==='false'));
     await click('#qToggle');
     await click('#qReplayDialog');
     await click('#tvNext');

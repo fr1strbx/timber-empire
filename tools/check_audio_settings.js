@@ -217,7 +217,9 @@ async function check(browser) {
       const g=TE.game;
       g.r.centerOn(x,y??TE.riverY(x));g.zoom.target=g.r.cam.zoom=z;
     },[x,y,z]);
-    await page.waitForTimeout(700);
+    // River gain now follows the target exponentially (100 ms time constant).
+    // Wait through the quiet tail and the analyser window before checking zero.
+    await page.waitForTimeout(1400);
     return page.evaluate(()=>{
       const water=audioTest.loops.find(v=>Math.round(v.duration)===24);
       const pcm=new Float32Array(water.meter.fftSize);

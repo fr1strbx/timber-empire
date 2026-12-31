@@ -32,12 +32,12 @@ window.TE = window.TE || {};
     if (n > 1) {
       const have = c.sel.crewCount(b), last = b.staffList[b.staffList.length - 1];
       return Wg.act(`Привязать рабочего · ${have}/${n}`, 'btn-primary btn-sm', 'assign-staff', 'workers', have < n)
-        + (last ? Wg.act(last.arrived ? 'Снять рабочего' : 'Вернуть с дороги', 'btn-secondary btn-sm', 'unassign-staff', 'home', true) : '')
+        + (last ? Wg.act(c.sel.staffAction(last), 'btn-secondary btn-sm', 'unassign-staff', 'home', true) : '')
         + Wg.act('Снести', 'btn-danger btn-sm', 'demolish', 'close', !!(c.sel.canDemolish && c.sel.canDemolish(b)));
     }
     const assign = !b.staff
       ? Wg.act('Привязать рабочего', 'btn-primary btn-sm', 'assign-staff', 'workers', true)
-      : Wg.act(b.staffArrived ? 'Снять рабочего' : 'Вернуть с дороги', 'btn-secondary btn-sm', 'unassign-staff', 'home', true);
+      : Wg.act(c.sel.staffAction(b.staffList[0]), 'btn-secondary btn-sm', 'unassign-staff', 'home', true);
     const demo = Wg.act('Снести', 'btn-danger btn-sm', 'demolish', 'close', !!(c.sel.canDemolish && c.sel.canDemolish(b)));
     return assign + demo;
   };
@@ -140,7 +140,8 @@ window.TE = window.TE || {};
         const cutters = c.sel.activeCuttersCount ? c.sel.activeCuttersCount() : 0;
         const workshops = c.sel.workshopWorkersUsed ? c.sel.workshopWorkersUsed() : 0;
         const sendOk = !c.sel.isSendAllowed || c.sel.isSendAllowed();
-        const canWork = free > 0 && sendOk;
+        const route = c.sel.roadOffer(c.b);
+        const canWork = free > 0 && sendOk && !!c.sel.cutterReady(c.b);
         const canRest = cutters > 0 || (c.act.restableCount ? c.act.restableCount() > 0 : false);
         return `<div class="w-grid cols-3">
           ${Wg.sec('', Wg.art(artOf(c, 'workers_hut'), 'house') + Wg.rows([
@@ -167,9 +168,13 @@ window.TE = window.TE || {};
              <div class="w-actions">
                ${Wg.act('Отправить работать', 'btn-primary', 'send-work', 'axe', canWork)}
                ${Wg.act('Отправить отдыхать', 'btn-secondary', 'send-rest', 'home', canRest)}
+               ${route ? Wg.act('Построить дорогу', 'btn-primary', 'road-link', 'road', !route.why) +
+                 (route.path ? TE.UI.cost(route.cost,c.s) : '') : ''}
              </div>
+             ${route ? Wg.note(Wg.esc(route.why || 'У этой хижины нет пути к мосту. Посмотри маршрут на карте.')) : ''}
              ${!sendOk ? Wg.note('Сначала дострой учебную дорогу до моста. Гордей сам покажет, когда отправлять артель.') : ''}
-             ${sendOk && !canWork ? Wg.note('Все рабочие уже отправлены на работу. Построй ещё одну Хижину рабочих (+2 чел.) или отправь кого-то отдыхать.') : ''}
+             ${sendOk && !free ? Wg.note('Все рабочие уже отправлены на работу. Построй ещё одну Хижину рабочих (+2 чел.) или отправь кого-то отдыхать.') : ''}
+             ${sendOk && free && !canWork && !route ? Wg.note('Соедини с мостом хижину, где отдыхают рабочие.') : ''}
              ${!canRest ? Wg.note('На делянках сейчас нет дровосеков — все свободны и отдыхают в хижине.') : ''}`,
             'w-span3 is-target-sec', 'axe')}
         </div>`;
@@ -178,6 +183,7 @@ window.TE = window.TE || {};
     actions: {
       'send-work': (c) => c.act.sendWorkerToWork(c.b),
       'send-rest': (c) => c.act.sendWorkerToRest(c.b),
+      'road-link': (c) => c.act.layRoadLinkForBuilding(c.b),
     },
     footer: (c) => footBuildFocus(c, c.b && c.b.type === 'tenement' ? 'tenement' : 'workers_hut') + demoAct(c),
   });
@@ -242,12 +248,12 @@ window.TE = window.TE || {};
         </div>`;
       } },
       { id: 'crew', label: 'Рабочие', icon: 'workers', render(c) {
-        const mill = c.b.type === 'water_mill', free = c.sel.workersFree();
+        const mill = c.b.type === 'water_mill', free = c.sel.workersFreeForBuilding();
         return `<div class="w-grid cols-2">
           ${Wg.sec('Профессия', `<div class="w-slots"><div class="w-slot is-on">${I(mill ? 'saw' : 'beams')}<span>${mill ? 'Пильщик' : 'Плотник'}</span></div></div>
             ${Wg.rows([['Рабочих в этом цехе', '1'], ['Всего в таких цехах', `${c.sel.countBuildings(c.b.type)}`]])}`, '', 'workers')}
           ${Wg.sec('Артель', Wg.kpis([Wg.kpi('workers', c.s.workersTotal, 'всего'), Wg.kpi('check', free, 'свободны', free > 0 ? 'is-ok' : 'is-warn')])
-            + Wg.note(free > 0 ? 'Привяжи свободного в этом окне: он дойдёт по дороге. Цех можно было поставить и без него.' : 'Свободных нет — сними человека с другого цеха или построй ещё хижину.'), '', 'house')}
+            + Wg.note(c.b.staffList[0]?.pending ? Wg.esc(c.b.problemText) : free > 0 ? 'Привяжи рабочего. Если у него есть груз, он сначала сдаст брёвна на склад.' : 'Свободных нет — сними человека с другого цеха или построй ещё хижину.'), '', 'house')}
         </div>`;
       } },
     ],
@@ -283,12 +289,12 @@ window.TE = window.TE || {};
     sub: (c) => `${c.sel.hasBuilding('loading') ? 'Погрузочный пункт' : 'Погрузочного пункта нет'} · ${c.sel.hasBuilding('stone_market') ? 'Рынок камня' : 'Рынка камня нет'}`,
     tabs: [
       { id: 'sell', label: 'Продажа', icon: 'wagon', render(c) {
-        const s = c.s, has = c.sel.hasBuilding('loading'), allowed = c.sel.isTradeAllowedByTutorial(), keep = c.sel.beamsReserved();
-        const okL = has && allowed && s.logs >= 10, okB = has && allowed && s.beams >= 5 && !(s.beams - 5 < keep);
+        const s = c.s, has = c.sel.hasBuilding('loading'), connected = c.sel.connectedBuilding('loading'), allowed = c.sel.isTradeAllowedByTutorial(), keep = c.sel.beamsReserved();
+        const okL = connected && allowed && s.logs >= 10, okB = connected && allowed && s.beams >= 5 && !(s.beams - 5 < keep);
         const row = (inp, out, act, ok, why) => `<div class="w-trade">${TE.UI.cost(inp, s)}<span class="xarrow">${I('chevron_right')}</span>${TE.UI.cost(out)}${Wg.act('Продать', 'btn-primary btn-sm', act, 'wagon', ok)}${why ? `<span class="w-why">${why}</span>` : ''}</div>`;
         return `<div class="w-grid cols-2">
           ${Wg.sec('Партии в Город', !has ? Wg.note('Построй Погрузочный пункт, чтобы продавать древесину.', 'bad')
-            : row({ logs: 10 }, { coins: c.sel.sellEarn(15) }, 'sell-logs', okL, s.logs < 10 ? 'нужно 10 брёвен' : '')
+            : !connected ? Wg.note('Соедини погрузочный пункт с сетью дорог.', 'bad') : row({ logs: 10 }, { coins: c.sel.sellEarn(15) }, 'sell-logs', okL, s.logs < 10 ? 'нужно 10 брёвен' : '')
               + row({ beams: 5 }, { coins: c.sel.sellEarn(22) }, 'sell-beams', okB, keep > 0 && s.beams - 5 < keep ? `брус в резерве: ${keep} на развитие` : (s.beams < 5 ? 'нужно 5 бруса' : ''))
               + (allowed ? '' : lockNote(c)), 'w-span1', 'wagon')}
           ${Wg.sec('Цена партии', Wg.rows([['Оптовые обозы', c.sel.hasTech('wholesale_wagons') ? Wg.status(true, '×1,5') : 'не изучены'],
@@ -299,19 +305,19 @@ window.TE = window.TE || {};
       } },
       { id: 'export', label: 'Автоэкспорт', icon: 'clock', render(c) {
         const s = c.s, has = c.sel.hasBuilding('loading'), keep = c.sel.logsReserved();
-        const active = has && s.logs >= 18 && s.logs - 2 >= keep;
+        const connected = c.sel.connectedBuilding('loading'), active = connected && s.logs >= 18 && s.logs - 2 >= keep;
         return `<div class="w-grid cols-2">
-          ${Wg.sec('Обоз работает сам', Wg.rows([['Состояние', !has ? Wg.status(false, 'нет пункта') : active ? Wg.status(true, 'вывозит излишки') : Wg.status(false, 'ждёт ≥18 брёвен сверх резерва')],
+          ${Wg.sec('Обоз работает сам', Wg.rows([['Состояние', !has ? Wg.status(false, 'нет пункта') : !connected ? Wg.status(false,'нет дороги') : active ? Wg.status(true, 'вывозит излишки') : Wg.status(false, 'ждёт ≥18 брёвен сверх резерва')],
             ['Рейс каждые 2,4 с', `${TE.UI.cost({ logs: 2 })} → ${TE.UI.cost({ coins: c.sel.exportEarn() })}`], ['Порог', '18 брёвен на складе'], ['Резерв брёвен', keep ? `${keep}` : 'нет']]), '', 'wagon')}
           ${Wg.sec('Что влияет на доход', Wg.rows([['Оптовые обозы', c.sel.hasTech('wholesale_wagons') ? Wg.status(true, '×1,5') : 'не изучены'], ['Множитель эпохи', `×${s.incomeMult}`]])
             + Wg.note('Соедини пункт со складом. Обоз вывезет два бревна, когда на складе будет хотя бы 18 и хватит запаса на нужды гильдии.'), '', 'star')}
         </div>`;
       } },
       { id: 'barter', label: 'Рынок камня', icon: 'scales', target: (c) => c.sel.questGoal && c.sel.questGoal() === 'mega' && c.s.barteredLogs < 250, render(c) {
-        const s = c.s, has = c.sel.hasBuilding('stone_market'), ok = has && s.logs >= 25;
+        const s = c.s, has = c.sel.hasBuilding('stone_market'), connected = c.sel.connectedBuilding('stone_market'), ok = connected && c.sel.isTradeAllowedByTutorial() && c.sel.hasTech('stone_craft') && s.logs >= 25;
         return `<div class="w-grid cols-2">
           ${Wg.sec('Бартер', !has ? Wg.note(`Построй Рынок камня${c.sel.hasTech('stone_craft') ? '' : ' (нужна технология «Каменное ремесло»)'}.`, 'bad')
-            : `<div class="w-trade">${TE.UI.cost({ logs: 25 }, s)}<span class="xarrow">${I('chevron_right')}</span>${TE.UI.cost({ stone: c.sel.barterOut(5) })}${Wg.act('Обменять', 'btn-primary btn-sm', 'barter', 'scales', ok)}${s.logs < 25 ? '<span class="w-why">нужно 25 брёвен</span>' : ''}</div>`
+            : !connected ? Wg.note('Соедини рынок с сетью дорог.','bad') : `<div class="w-trade">${TE.UI.cost({ logs: 25 }, s)}<span class="xarrow">${I('chevron_right')}</span>${TE.UI.cost({ stone: c.sel.barterOut(5) })}${Wg.act('Обменять', 'btn-primary btn-sm', 'barter', 'scales', ok)}${s.logs < 25 ? '<span class="w-why">нужно 25 брёвен</span>' : ''}</div>`
               + Wg.rows([[`${I('stone')} Камень на складе`, Math.floor(s.stone)]]), '', 'scales')}
           ${Wg.sec('Условие эпохи', Wg.bar(s.barteredLogs, 250, 'Обменять брёвна на камень', { goodWhenFull: true }) + Wg.note('На каждую клетку мостовой уходит один камень.'), '', 'flag')}
         </div>`;

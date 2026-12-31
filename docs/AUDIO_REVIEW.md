@@ -21,7 +21,9 @@ The runtime uses the exact 12 approved gallery MP3 renditions (48 kHz, LAME VBR 
 
 **Order.** Draw uniformly without replacement. At refill exclude the previous last track from the first draw. Use browser randomness independent of the game. Natural end requests a fresh independent 3–6 s music gap anchored to the Web Audio sample clock. The next track is decoded from cached compressed data during this gap. No looping or crossfade of music. A suspended audio context freezes the clock. Decoder failure excludes a track for the session. A lone playable track plays once. Severe event-loop or decoder stalls can lengthen a gap, never shorten it or overlap two tracks. Only F1 and W1 use full-buffer loops, with the 3 s seam already in each file.
 
-**Spatial contract.** The ear is the inverse-projected camera centre, in grid units. The renderer maps (x,y) to ((x−y)·64,(x+y)·32). Projection also controls the screen-edge fade and subtle panning. Gameplay zoom is 0.3–1.6. Only fully open cells are eligible. In [soundscape.js](../js/soundscape.js), intersect the renderer’s quarter-cell river segments and actual half-width with open cell rows. Cache polygons by fog version. Compute the nearest audible point on the strip in ground space, taking the largest weighted gain rather than summing tiles. One water voice, 7-cell reach, squared smoothstep with zoom from 0.48 to 1.60, peak gain 0.38 before buses. A quiet open-area bed and a 9-cell tree field share F1. Sample the landscape at most once per 90 ms and ramp changes over 180 ms.
+**Spatial contract.** The ear is the inverse-projected camera centre, in grid units. The renderer maps (x,y) to ((x−y)·64,(x+y)·32). Projection also controls the screen-edge fade and subtle panning. Gameplay zoom is 0.3–1.6. Only fully open cells are eligible. In [soundscape.js](../js/soundscape.js), intersect the renderer’s quarter-cell river segments and actual half-width with open cell rows. Cache polygons by fog version. Compute the nearest audible point on the strip in ground space, taking the largest weighted gain rather than summing tiles. One water voice, 7-cell reach, squared smoothstep with zoom from 0.48 to 1.60, peak gain 0.38 before buses. A quiet open-area bed and a 9-cell tree field share F1. Forest scans keep their 90 ms interval and 180 ms ramps.
+
+**River continuity.** Keep a single full-length W1 loop running through silence. Neither the spatial cutoff nor fog recomputation owns the playhead. Sample camera motion up to 30 times per second, refresh a stationary view with the landscape scan, and keep the unrounded river gain. Use only `setTargetAtTime` on the water gain, including start and resume. The 100 ms time constant covers about 63% of the remaining distance per 100 ms, 95% by 300 ms. This exponential tail can take over 700 ms to settle to digital zero. Do not repeatedly interrupt water ramps with `cancelAndHoldAtTime`. A Chromium trace from the previous client showed a one-sample drop from 0.270 to zero while the requested target was still 0.228 and W1 kept playing. Keep the separate master, ambience, mute and tab lifecycle controls in force.
 
 Building centres and worker ground contacts use an 8-cell reach. Impacts follow their original world contact through camera movement with 65 ms gain and pan ramps. No new impulse comes from moving the camera. Nearest eligible chop wins with a scene-wide 2.1–3.55 s cooldown. Up to eight one-shots overall, two per kind. Reduced motion disables the automatic axe layer and panning. No added footsteps, saw, planting, passive income or hover sounds. Global UI feedback and music stay independent of the camera.
 
@@ -40,6 +42,7 @@ Set CHROMIUM_PATH to a local Chromium binary. Browser checks run through Playwri
 node tools/check_audio.js
 node tools/check_audio_settings.js
 node tools/check_soundscape.js
+node tools/check_river_audio.js
 node tools/check_guild_fx.js
 node tools/check_guild_ui.js
 python3 -B tools/check_guild_art.py
@@ -48,3 +51,5 @@ node tools/check_audio_rotation.js
 ```
 
 The baseline test needs Git history. The deterministic scene benchmark measures only sound calculations. The seeded test runs 1,000 three-track bags. Simulated visibility and back-forward cache events do not replace device testing.
+
+The river test starts a fresh synthetic settlement and measures both sides of the river gain in a native AudioWorklet. For each 128-frame render block it checks source energy and the largest change in the wet/dry ratio between adjacent nonzero samples. The 26-second path covers both directions, fast reversals, a deliberate 260 ms main-thread stall, zoom 0.3–1.6, a map-edge reveal and the W1 loop boundary. An optional checkout argument runs the same probe against a previous version. Set `RIVER_TRACE` to a new path outside the checkout to retain timing and gain measurements. This measures the browser graph before the ambience bus. It does not measure physical device output.
