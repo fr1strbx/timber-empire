@@ -36,7 +36,9 @@ def verify(rev, *paths):
 verify(V4, 'assets/buildings', 'assets/ui/thumbs', 'assets/ui/thumbs.json',
        'art/cohesion', 'art/manifest.json', 'js/environment.js', 'js/fog-worker.js')
 art = verify(V5, 'assets', 'art', 'assets_data.js', 'js/render.js', 'js/config.js',
-             'js/logistics.js', 'js/windows', 'js/mapgen.js', 'js/fog.js', 'js/assets.js')
+             'js/logistics.js', 'js/windows/widgets.js', 'js/mapgen.js', 'js/fog.js', 'js/assets.js')
+# core.js and defs.js now distinguish saved era access from advancement.
+# Exercise their actions in check_release.js and verify their versioned URLs below.
 if len([n for n in art if re.fullmatch(r'assets/terrain/roads/road_(stone|dirt)_\d\d.png', n)]) != 32:
     raise SystemExit('Expected both road families')
 verify(LIVE, 'assets/audio', 'assets/ui/icons', 'assets/ui/guild', 'assets/ui/torvald.png',

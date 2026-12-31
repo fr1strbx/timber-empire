@@ -1675,7 +1675,7 @@
   }
 
   function setBuildMode(type) {
-    if (type && TE.BUILDINGS[type]?.era > 1) return;
+    if (type && TE.BUILDINGS[type]?.era > state.era) return;
     state.buildMode = type;
     if (type) hideTip();   // B-39: подсказка карточки не закрывает полосу стройки
     r.ghost = null;
@@ -2628,7 +2628,7 @@
     tenement: '+6 рабочих', boiler: 'Пар для цехов', steam_mill: 'Доски + щепа · смена 2', steam_nursery: 'Пни за 2 с',
     rail: 'Вагонетки +50%', pulp_mill: 'Щепа → бумага', rail_station: 'Эшелоны', repair_depot: 'Ремонт цехов', water_tower: 'Тушит пожары',
   };
-  // Здания и технологии открытых эпох (контент Эпохи 2 появляется после прибытия в Город)
+  // Здания и технологии открытых эпох (Промышленная эпоха доступна только в прежних партиях)
   function buildList() {
     return Object.entries(TE.BUILDINGS).filter(([id, d]) => id !== 'forester_hut' && (d.era || 1) <= state.era && !(id === 'water_mill' && state.millsRetired));
   }
@@ -2814,11 +2814,11 @@
       <p class="bcard-desc">${hasM ? 'Меняй брёвна на камень партиями — камень нужен для мостовой.' : `Сначала построй Рынок камня${hasTech('stone_craft') ? '' : ' (нужна технология «Каменное ремесло»)'}.`}</p>
       <div class="xrow">${U.cost({ logs: 25 }, hasM ? state : null)}${arrow}${U.cost({ stone: barterOut(5) })}${U.btn('Обменять', 'btn-primary btn-sm', hasM && state.logs >= 25 ? 'data-act="barter"' : 'disabled', hasM ? 'scales' : 'lock')}</div>
       </article>`;
-    const mp = E1.megaProject, items = megaItems(), nDone = items.filter(i => i.cur >= i.max).length, ready = canCompleteMega(), won = state.era1Completed;
+    const mp = E1.megaProject, items = megaItems(), nDone = items.filter(i => i.cur >= i.max).length, ready = canCompleteMega(), won = state.era >= 2 || state.era1Completed;
     const c4 = `<article class="xcard paper mega${ready && !won ? ' is-ready' : ''}${won ? ' is-won' : ''}">
       <h4 class="bcard-name"><span class="xcard-ico">${U.I(won ? 'crown' : 'flag')}</span>${mp.name} <span class="pill pill-gold">Эпоха 1</span></h4>
       <ul class="mega-list">${items.map(i => `<li class="${i.cur >= i.max ? 'is-done' : ''}"><span class="q-check">${i.cur >= i.max ? U.I('check') : ''}</span>${i.short}<b>${Math.min(i.cur, i.max)}/${i.max}</b></li>`).join('')}</ul>
-      <div class="bcard-act">${won ? U.btn('Скоро', 'btn-done', 'disabled', 'crown')
+      <div class="bcard-act">${won ? U.btn(state.era >= 2 ? 'Обоз в Городе' : 'Скоро', 'btn-done', 'disabled', 'crown')
         : U.btn(ready ? 'Выехать в Город' : `К выезду · готово ${nDone} из ${items.length}`, 'btn-gold', ready ? 'data-act="mega"' : 'disabled', 'wagon')}
         ${U.btn('К тракту', 'btn-ghost btn-sm', 'data-act="open-window" data-win="tract"', 'door')}</div>
       </article>`;
@@ -2830,12 +2830,12 @@
       </article>`;
     let c6 = '';
     if (state.era >= 2 && TE.ERA2_PHASE >= 2) {
-      const mp2 = TE.ERAS[2].megaProject, its = megaItems2(), won2 = state.era >= 3, ready2 = canCompleteMega2();
-      c6 = `<article class="xcard paper mega${ready2 && !won2 ? ' is-ready' : ''}${won2 ? ' is-won' : ''}">
-      <h4 class="bcard-name"><span class="xcard-ico">${U.I(won2 ? 'crown' : 'flag')}</span>${mp2.name} <span class="pill pill-gold">Доход ×${mp2.multiplier}</span></h4>
+      const mp2 = TE.ERAS[2].megaProject, its = megaItems2(), won2 = state.era >= 3;
+      c6 = `<article class="xcard paper mega${won2 ? ' is-won' : ''}">
+      <h4 class="bcard-name"><span class="xcard-ico">${U.I(won2 ? 'crown' : 'flag')}</span>${mp2.name} <span class="pill pill-gold">Эпоха 2</span></h4>
       <ul class="mega-list">${its.map(i => `<li class="${i.cur >= i.max ? 'is-done' : ''}"><span class="q-check">${i.cur >= i.max ? U.I('check') : ''}</span>${i.short}<b>${i.max === 1 ? (i.cur >= i.max ? 'да' : 'нет') : `${Math.min(i.cur, i.max)}/${i.max}`}</b></li>`).join('')}</ul>
       <div class="bcard-act">${won2 ? U.btn('Магистраль открыта · Эпоха 3', 'btn-done', 'disabled', 'crown')
-        : U.btn(ready2 ? 'Открыть магистраль' : `Готово ${its.filter(i => i.cur >= i.max).length} из ${its.length}`, 'btn-gold', ready2 ? 'data-act="mega2"' : 'disabled', 'wagon')}
+        : U.btn('Скоро', 'btn-done', 'disabled', 'crown')}
         ${stationOf() ? U.btn('К станции', 'btn-ghost btn-sm', 'data-act="open-window" data-win="station"', 'door') : ''}</div>
       </article>`;
     }
@@ -3719,10 +3719,7 @@
           <span class="q-num">${it.max === 1 ? (fin ? 'готово' : '—') : `${Math.min(it.cur, it.max)}/${it.max}${it.unit ? ' ' + it.unit : ''}`}</span><span class="q-bar"><i style="width:${p}%"></i></span></li>`;
       }
       if (m.id === 'mega') {
-        const mp = TE.ERAS[2].megaProject;
-        html += canCompleteMega2()
-          ? `<li class="q-choice"><button type="button" class="btn btn-gold q-choice-btn" data-mega2="1"><span class="q-choice-name">Открыть магистраль</span><span class="q-choice-rw">${U.I('crown')} Эпоха 3, доход ×${mp.multiplier}</span></button></li>`
-          : `<li class="q-sub q-rw">${U.I('crown')} Эпоха 3, доход ×${mp.multiplier} · кнопка в окне Ж/д станции</li>`;
+        html += `<li class="q-choice">${U.btn('Скоро', 'btn-done', 'disabled', 'crown')}</li>`;
       } else html += `<li class="q-sub q-rw">${U.I('star')} ${e2RewardText(m.reward)}${m.reveal ? ' · новая земля' : ''}</li>`;
     }
     return html;
@@ -3733,8 +3730,8 @@
     const total = TE.QUESTS.length;
     let html;
     if (!q) {
-      if (state.era1Completed) {
-        html = { step: 'Эпоха 1 завершена', title: 'Обоз прибыл в Город', hint: 'Поселение продолжает работать. Следующая эпоха', items: [], reward: 'Скоро' };
+      if (state.era === 1 && state.era1Completed) {
+        html = { step: 'Эпоха 1 завершена', title: 'Обоз прибыл в Город', hint: 'Продолжай строить, заготавливать лес и торговать.', items: [], reward: '' };
       } else if (state.bonusOffer && !state.bonusDone && !state.bonusId) {
         html = { step: 'После Эпохи 1', title: 'Одно задание на выбор', hint: '', items: [], reward: '', choice: true };
       } else if (state.bonusId && !state.bonusDone) {
@@ -4157,22 +4154,10 @@
       { name: 'Пилорамы и целлюлоза на рельсах до Склада', short: 'Цеха на рельсах', cur: works.length && linked === works.length ? 1 : 0, max: 1 },
     ];
   }
-  function canCompleteMega2() { return state.era === 2 && megaItems2().every(i => i.cur >= i.max); }
-  function completeRailMega() {
-    if (state.era < 2) return;
-    if (!canCompleteMega2()) { showToast('Магистраль ещё не готова', 'error', megaItems2().filter(i => i.cur < i.max).map(i => i.short).join(', ')); return; }
-    const mp = TE.ERAS[2].megaProject, R = mp.reqs;
-    state.coins -= R.coins; state.sleepers -= R.sleepers; state.paper -= R.paper;
-    state.era = 3;
-    state.incomeMult = mp.multiplier;
-    state.e2done = state.e2done || {}; state.e2done.mega = true;
-    lastQuestHTML = '';
-    if (TE.Windows && TE.Windows.isOpen && TE.Windows.isOpen()) TE.Windows.close();
-    syncBuildingLevels();
-    showToast('Железнодорожная магистраль открыта', 'reward', `Первый состав ушёл. Эпоха 2 завершена: доход ×${mp.multiplier}.`);
-    checkQuest();
-    renderUI();
-  }
+  // Keep the existing railway economy, but never debit a legacy town
+  // for an unreleased era. Old UI events still have a safe target.
+  function canCompleteMega2() { return false; }
+  function completeRailMega() { return false; }
   function setBoilerFuel(b, mode) {
     if (!b || b.type !== 'boiler') return;
     b.fuel = mode === 'chips' ? 'chips' : 'auto';
@@ -4785,12 +4770,16 @@
       cam: { x: r.cam.x, y: r.cam.y, zoom: r.cam.zoom },
     };
   }
-  function restoreGame(s) {
+  function restoreGame(s, initialLoad = false) {
     if (!activeSession() || !s || s.v !== SAVE_VER || !s.state || !Array.isArray(s.buildings)) return false;
-    // Keep legacy industrial settlements intact in the database.
-    if ((s.era ?? 1) !== 1 || (s.state.era ?? 1) !== 1 || s.state.hqUpgraded ||
-        (s.state.incomeMult ?? 1) !== 1 || Object.keys(s.state.techs || {}).some(k => TE.TECHS[k]?.era > 1) ||
-        s.buildings.some(b => TE.BUILDINGS[b.type]?.era > 1)) return false;
+    // The authenticated load may resume an older industrial town. A public
+    // restore within a running game is never an era upgrade or downgrade.
+    const era = s.state.era ?? s.era ?? 1;
+    if (![1, 2, 3].includes(era) || s.buildings.some(b => !b || !TE.BUILDINGS[b.type])) return false;
+    if (!initialLoad && (era !== state.era || (s.era ?? era) !== era ||
+        (era === 1 && (s.state.hqUpgraded || (s.state.incomeMult ?? 1) !== 1 ||
+          Object.keys(s.state.techs || {}).some(k => TE.TECHS[k]?.era > 1) ||
+          s.buildings.some(b => TE.BUILDINGS[b.type].era > 1))))) return false;
     const delta = performance.now() - (s.perf || 0), base = saveBase();
     const blds = [], wById = {};
     const dec = (v, key) => {
@@ -4858,7 +4847,8 @@
     const duplicateHome = hq && blds.find(b => isHome(b) && b.uid === hq.uid);
     if (hq && (!hq.uid || blds.some(b => b !== hq && b.uid === hq.uid))) hq.uid = ++high;
     state._bid = high;
-    state.era = 1; state.incomeMult = 1;
+    state.era = era;
+    state.incomeMult ??= 1;
     if (!state.techs) state.techs = {};
     // Туман
     if (s.fog && s.fog.owned && s.fog.owned.length === fog.owned.length) fog.owned.set(s.fog.owned);
@@ -4887,7 +4877,8 @@
     quests.done = (s.quests && Array.isArray(s.quests.done)) ? s.quests.done.slice() : [];
     quests.transitioning = false;
     const nowT = performance.now();
-    if (state.era1Completed === true) quests.i = TE.QUESTS.length;
+    if (era === 1 && quests.done.includes('step18_megaproject')) state.era1Completed = true;
+    if (era >= 2 || state.era1Completed === true) quests.i = TE.QUESTS.length;
     else if (quests.i === TE.QUESTS.length) quests.i--; // old incomplete finale
     syncSimClock(nowT);
     lastProdTick = nowT - (Number.isFinite(s.productionMs) ? Math.min(2399, Math.max(0, s.productionMs)) : 0);
@@ -4933,8 +4924,8 @@
   }
   TE.game.flushElapsed = () => loopRunning && activeSession() && advanceSim(simTargetNow(), 30, 'bgSteps');
   window.TE.game.snapshot = snapshotGame;
-  window.TE.game.restore = restoreGame;
-  if (TE.Cloud && TE.Cloud.attach) await TE.Cloud.attach(window.TE.game);
+  window.TE.game.restore = s => restoreGame(s);
+  if (TE.Cloud && TE.Cloud.attach) await TE.Cloud.attach(window.TE.game, s => restoreGame(s, true));
   if (loopRunning && activeSession()) {
     TE.audio?.mountSettings();
     TE.audio?.start();

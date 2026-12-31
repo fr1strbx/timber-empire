@@ -149,10 +149,42 @@ async function run(browser,dpr) {
     });
     console.log(result);
     await p.reload();await ready();
-    assert(await p.evaluate(()=>TE.game.state.era1Completed&&TE.game.state.era===1&&document.querySelector('#qReward').textContent==='Скоро'));
-    await p.evaluate(()=>{const s=TE.game.snapshot();s.era=s.state.era=2;sessionStorage.legacy=JSON.stringify(s);});
-    await p.reload();await p.waitForFunction(()=>document.body.innerText.includes('Ваша партия следующей эпохи сохранена'));
-    assert(await p.evaluate(()=>!TE.game&&JSON.parse(sessionStorage.legacy).state.era===2));
+    await p.evaluate(()=>{
+      const g=TE.game;
+      if (!g.state.era1Completed || g.state.era!==1 || g.dialogState.open ||
+          !document.querySelector('#qReward').hidden) throw Error('completion must reopen the town');
+      TE.Windows.open('tract');
+      const soon=[...document.querySelectorAll('#winRoot button')].find(el=>el.textContent.trim()==='Скоро');
+      if (!soon?.disabled) throw Error('missing disabled era button');
+      soon.click();TE.Windows.close();
+      const s=g.snapshot();
+      // Old city trips set both era fields, granted ×5 and finished the
+      // tutorial without writing the later era1Completed flag.
+      s.era=s.state.era=2;delete s.state.era1Completed;
+      Object.assign(s.state,{incomeMult:5,hqUpgraded:true,coal:37,coins:521});
+      s.state.techs.steam_cylinder=true;
+      s.buildings.push({type:'boiler',x:25,y:15,w:2,h:2,uid:++s.state._bid,level:1});
+      sessionStorage.legacy=JSON.stringify(s);
+    });
+    await p.setViewportSize({width:393,height:852});
+    await p.reload();await ready();
+    await p.waitForSelector('#authOverlay',{state:'detached'});
+    await p.evaluate(async()=>{
+      const g=TE.game,s=g.state,a=g.actions;
+      if(s.era!==2 || s.incomeMult!==5 || !s.hqUpgraded || !s.techs.steam_cylinder ||
+          !g.sel.hasBuilding('boiler') || s.coal!==37 || g.quests.i!==TE.QUESTS.length ||
+          g.dialogState.open || document.querySelector('#sessionPanel')) throw Error('legacy town blocked or altered');
+      a.completeMegaProject();a.completeRailMega();g.debugCompleteStep();
+      if(s.era!==2 || g.dialogState.open || s.coins!==521) throw Error('legacy advance');
+      a.buyCoal();
+      if(s.coal!==37+TE.STEAM.coalBuy.coal || s.coins!==521-TE.STEAM.coalBuy.coins) throw Error('legacy trade');
+      sessionStorage.removeItem('legacy');
+      if (!await TE.Cloud.saveNow()) throw Error('save rejected');
+    });
+    await p.reload();await ready();
+    assert(await p.evaluate(()=>TE.game.state.era===2 && TE.game.state.incomeMult===5 &&
+      TE.game.state.coal===37+TE.STEAM.coalBuy.coal && TE.game.sel.hasBuilding('boiler') && !TE.game.dialogState.open));
+    console.log('Mobile legacy town: login, trade, save, reload and transition locks OK');
     assert.deepEqual(errors,[]);
   } finally {await ctx.close();}
 }

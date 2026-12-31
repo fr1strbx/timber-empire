@@ -81,7 +81,7 @@ window.TE = window.TE || {};
           `<p class="w-text">${TE.iconize(q.hint || '')}</p>
            <ul class="w-checks">${c.sel.questItems(q).map(it => Wg.check(it.cur >= it.max, it.name, Wg.bar(it.cur, it.max, '', { goodWhenFull: true, num: true, unit: it.unit }))).join('')}</ul>
            <div class="w-actions">${Wg.act('Слово Гордея', 'btn-secondary btn-sm', 'replay', 'chat', !!q.dialog)}</div>`, 'w-span2', 'flag')
-          : Wg.sec('Обучение пройдено', `<p class="w-text">Все поручения Гордея выполнены. ${c.s.era1Completed ? 'Обоз в Городе. Следующая эпоха — скоро.' : 'Осталось сдать Торговый тракт.'}</p>
+          : Wg.sec('Обучение пройдено', `<p class="w-text">Все поручения Гордея выполнены. Обоз в Городе. Продолжай развивать поселение.</p>
              <div class="w-actions">${Wg.act('К тракту', 'btn-gold btn-sm', 'open', 'door', true, 'data-arg="tract"')}</div>`, 'w-span2', 'crown');
         const list = `<ol class="w-steps">${Q.map((x, i) => `<li class="${i < qi ? 'is-done' : i === qi ? 'is-cur' : ''}"><span class="q-check">${i < qi ? I('check') : ''}</span><span>${i + 1}. ${step(x.title)}</span></li>`).join('')}</ol>`;
         return `<div class="w-grid cols-3">${hqEra2Sec(c)}${cur}${Wg.sec('Журнал поручений', list, '', 'book')}</div>`;
@@ -330,7 +330,7 @@ window.TE = window.TE || {};
   W.define('station', {
     forTypes: ['rail_station'], icon: 'wagon', enter: 'На станцию',
     title: () => 'Ж/д станция',
-    badge: () => `Доход ×${TE.ERAS[2].megaProject.multiplier}`,
+    badge: (c) => `Доход ×${c.s.incomeMult}`,
     sub: (c) => {
       const st = c.b || c.g.map.buildings.find(b => b.type === 'rail_station');
       return st ? `Эшелоны · ${c.sel.stationReady(st) ? 'ходят' : 'стоят'} · отправлено ${c.s.echelons || 0}` : 'Станция не построена';
@@ -362,11 +362,11 @@ window.TE = window.TE || {};
         </div>`;
       } },
       { id: 'mega', label: 'Магистраль', icon: 'flag', target: (c) => c.sel.canCompleteMega2(), render(c) {
-        const s = c.s, mp = TE.ERAS[2].megaProject, items = c.sel.megaItems2(), ready = c.sel.canCompleteMega2(), won = s.era >= 3;
+        const s = c.s, mp = TE.ERAS[2].megaProject, items = c.sel.megaItems2(), won = s.era >= 3;
         return `<div class="w-grid cols-2">
           ${Wg.sec(mp.name, `<ul class="w-checks">${items.map(it => Wg.check(it.cur >= it.max, it.name, it.max > 1 ? Wg.bar(Math.min(it.cur, it.max), it.max, '', { goodWhenFull: true, num: true }) : '')).join('')}</ul>`, 'w-span1', 'flag')}
-          ${Wg.sec('Отправка состава', `<p class="w-text">${TE.iconize(mp.desc)}</p>
-            <div class="w-actions">${won ? Wg.act('Магистраль открыта · Эпоха 3', 'btn-done', 'noop', 'crown', false) : Wg.act('Открыть магистраль', 'btn-gold', 'mega2', 'crown', ready)}</div>
+          ${Wg.sec('Отправка состава', `<p class="w-text">${won ? 'Магистраль открыта.' : 'Станция продолжает отправлять торговые эшелоны.'}</p>
+            <div class="w-actions">${won ? Wg.act('Магистраль открыта · Эпоха 3', 'btn-done', 'noop', 'crown', false) : TE.UI.btn('Скоро', 'btn-done', 'disabled', 'crown')}</div>
             ${Wg.note('Шпалы и бумагу удобнее копить с галкой «Копить на Магистраль» на вкладке «Эшелоны». 1 000 шпал помещаются только на Склад ур. 4.')}`, '', 'crown')}
         </div>`;
       } },
@@ -387,10 +387,10 @@ window.TE = window.TE || {};
     forTypes: [], icon: 'flag', enter: 'К тракту',
     title: () => E1().megaProject.name,
     badge: () => 'Эпоха 1',
-    sub: (c) => (c.s.era1Completed ? 'Эпоха 1 завершена' : 'Выезд в Город по каменной мостовой'),
+    sub: (c) => (c.s.era >= 2 || c.s.era1Completed ? 'Эпоха 1 завершена' : 'Выезд в Город по каменной мостовой'),
     tabs: [
       { id: 'reqs', label: 'Условия', icon: 'flag', render(c) {
-        const s = c.s, items = c.sel.megaItems(), won = s.era1Completed, ready = c.sel.canCompleteMega();
+        const s = c.s, items = c.sel.megaItems(), won = s.era >= 2 || s.era1Completed, ready = c.sel.canCompleteMega();
         const go = [
           c.sel.hasBuilding('storage') ? Wg.act('Склад', 'btn-ghost btn-sm', 'open', 'storage', true, 'data-arg="storage" data-type="storage" data-tab="upgrade"') : Wg.act('Построить склад', 'btn-ghost btn-sm', 'build', 'hammer', true, 'data-arg="storage"'),
           c.sel.hasBuilding('nursery') ? Wg.act('Питомник', 'btn-ghost btn-sm', 'open', 'sapling', true, 'data-arg="nursery" data-type="nursery"') : Wg.act('Построить питомник', 'btn-ghost btn-sm', 'build', 'hammer', c.sel.hasTech('forestry'), 'data-arg="nursery"'),
@@ -401,8 +401,8 @@ window.TE = window.TE || {};
         const nDone = items.filter(i => i.cur >= i.max).length;
         return `<div class="w-grid cols-3">
           ${Wg.sec(`Выполнено ${nDone} из ${items.length}`, list, 'w-span2', 'scroll')}
-          ${Wg.sec('Поездка', `<p class="w-text">${won ? 'Обоз прибыл. Поселение продолжает работать. Следующая эпоха' : 'Выполни последнее поручение и отправь обоз в Город. Поездка завершит Эпоху 1.'}</p>
-            <div class="w-actions">${won ? TE.UI.btn('Скоро', 'btn-done', 'disabled', 'crown') : Wg.act(ready ? 'Выехать в Город' : 'Сначала: ' + ((items.find(i => i.cur < i.max) || {}).short || 'условия')   /* B-28: первое невыполненное */, 'btn-gold', 'mega', 'wagon', ready)}</div>`, ready && !won ? 'is-target-sec' : '', 'crown')}
+          ${Wg.sec('Поездка', `<p class="w-text">${won ? 'Обоз прибыл. Поселение продолжает работать.' : 'Выполни последнее поручение и отправь обоз в Город. Поездка завершит Эпоху 1.'}</p>
+            <div class="w-actions">${won ? TE.UI.btn(s.era >= 2 ? 'Обоз в Городе' : 'Скоро', 'btn-done', 'disabled', 'crown') : Wg.act(ready ? 'Выехать в Город' : 'Сначала: ' + ((items.find(i => i.cur < i.max) || {}).short || 'условия')   /* B-28: первое невыполненное */, 'btn-gold', 'mega', 'wagon', ready)}</div>`, ready && !won ? 'is-target-sec' : '', 'crown')}
         </div>`;
       } },
     ],

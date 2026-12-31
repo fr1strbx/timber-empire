@@ -80,10 +80,6 @@ TE.Cloud = (function () {
   // Client availability only. Exclusive server leases require a separate cutover.
   let blocked = false;
   const active = () => !!session && !blocked && !resetting;
-  const laterEra = s => !!s && ((s.era ?? 1) !== 1 || (s.state?.era ?? 1) !== 1 ||
-    s.state?.hqUpgraded || (s.state?.incomeMult ?? 1) !== 1 ||
-    Object.keys(s.state?.techs || {}).some(k => TE.TECHS[k]?.era > 1) ||
-    s.buildings?.some(b => TE.BUILDINGS[b.type]?.era > 1));
   function loginToEmail(login) {
     const l = String(login || '').trim().toLowerCase();
     return l.includes('@') ? l : l + EMAIL_DOMAIN;
@@ -226,16 +222,12 @@ TE.Cloud = (function () {
     showBusy('Загружаем сохранение «' + session.username + '»…');
     try {
       const row = await fetchCloudSave();
+      if (row && !row.save_data) throw new Error('Missing settlement snapshot');
       pendingSave = row ? row.save_data : null;
     } catch (e) {
       if (e.status === 401 || e.status === 400) { writeSession(null); showForm(); overlay.querySelector('#authErr').textContent = 'Сессия истекла. Войдите снова.'; return; }
       showBusy('Не удалось открыть поселение. ' + playerHelp('load', e), true);
       return;   // без загрузки игру не стартуем, чтобы не затереть облачный прогресс новой партией
-    }
-    if (laterEra(pendingSave)) {
-      showBusy('Скоро. Ваша партия следующей эпохи сохранена.', true);
-      overlay.querySelector('#authRetry').hidden = true;
-      return;
     }
     applyRoleGating();
     showBusy('Загрузка мира…');
@@ -455,12 +447,12 @@ TE.Cloud = (function () {
     o.classList.add('is-hiding');
     setTimeout(() => o.remove(), 400);
   }
-  function attach(g) {
+  function attach(g, restoreSaved = g.restore) {
     game = g;
     // экран загрузки — до первого нарисованного кадра (main.js запускает цикл сразу после attach)
     let restoredOk = true;
     if (pendingSave) {
-      try { restoredOk = !!game.restore(pendingSave); } catch (e) { console.error('[cloud] восстановление не удалось:', e); restoredOk = false; }
+      try { restoredOk = !!restoreSaved(pendingSave); } catch (e) { console.error('[cloud] восстановление не удалось:', e); restoredOk = false; }
       if (!restoredOk) {
         blocked = true;
         game.stopLoop?.();

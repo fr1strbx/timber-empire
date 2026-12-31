@@ -43,9 +43,9 @@ TE.morph = function (el, html) {
     isOpen() { return !!W.cur; },
 
     open(id, b = null, tab = null) {
-      if (id === 'station' || (b && TE.BUILDINGS[b.type]?.era > 1)) return;
       const def = W.defs[id]; if (!def) return;
       const g = TE.game; if (!g) return;
+      if ((id === 'station' && g.state.era < 2) || (b && TE.BUILDINGS[b.type]?.era > g.state.era)) return;
       if (g.state.buildMode) g.actions.setBuildMode(null);
       const tip = document.getElementById('tooltip'); if (tip) tip.classList.remove('is-on');
       if (!W.cur) W._lastFocus = document.activeElement;
