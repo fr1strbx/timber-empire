@@ -184,27 +184,22 @@ TE.Environment = class {
 
   rapids(cx, cy, tile, now) {
     const { imgs, ctx } = this.r, im = imgs.river_stones;
-    // At the front pier only, the whitewater itself marks the rapid.
-    // Its gameplay tile, both foam passes and the bonus label remain.
-    const foamOnly = tile.x === 35 && tile.y === 20;
-    if (!im?.width && !foamOnly) {
+    if (!im?.width) {
       const old = imgs.rapids_0;
       if (old?.width) ctx.drawImage(old, cx - 66, cy - 66 * old.height / old.width, 132, 132 * old.height / old.width);
       return;
     }
     const id = (tile.x * 3 + tile.y) % 4;
-    const w = [109, 119, 111, 96][id], h = w * (im?.width ? im.height / im.width : 184 / 448);
+    const w = [109, 119, 111, 96][id], h = w * im.height / im.width;
+    const cw = im.width / 2, ch = im.height / 2;
     this.wake(cx, cy, w * 1.47, id, now);
-    if (!foamOnly) {
-      const cw = im.width / 2, ch = im.height / 2;
-      ctx.save();
-      const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, w * .52);
-      shadow.addColorStop(0, '#102b32b8'); shadow.addColorStop(1, '#102b3200');
-      ctx.translate(cx, cy + 4); ctx.scale(1, .26);
-      ctx.fillStyle = shadow; ctx.fillRect(-w, -w, w * 2, w * 2);
-      ctx.restore();
-      ctx.drawImage(im, id % 2 * cw, (id >> 1) * ch, cw, ch, cx - w / 2, cy - h * .62, w, h);
-    }
+    ctx.save();
+    const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, w * .52);
+    shadow.addColorStop(0, '#102b32b8'); shadow.addColorStop(1, '#102b3200');
+    ctx.translate(cx, cy + 4); ctx.scale(1, .26);
+    ctx.fillStyle = shadow; ctx.fillRect(-w, -w, w * 2, w * 2);
+    ctx.restore();
+    ctx.drawImage(im, id % 2 * cw, (id >> 1) * ch, cw, ch, cx - w / 2, cy - h * .62, w, h);
     this.wake(cx + 4, cy + h * .25, w * .83, id + 2, now + 380);
   }
 

@@ -36,7 +36,7 @@ def verify(rev, *paths, revised=()):
 # V4 art, metadata and atmospheric geometry. Later road and gameplay changes
 # in the renderer are pinned separately against the reviewed V5 tree.
 verify(V4, 'assets/buildings', 'assets/ui/thumbs', 'assets/ui/thumbs.json',
-       'art/cohesion', 'art/manifest.json', 'js/fog-worker.js')
+       'art/cohesion', 'art/manifest.json', 'js/environment.js', 'js/fog-worker.js')
 # Only the 58 active frames are replaced. The motion tests cover the
 # additional views and mill atlas. Legacy character fallbacks remain pinned.
 motion = json.loads((ROOT / 'art/motion-runtime.json').read_text())
@@ -45,7 +45,7 @@ workers = {info['path'] for info in motion.values()} & old
 if len(workers) != 58 or not all(Path(name).name.startswith('worker2_') for name in workers):
     raise SystemExit('Incorrect worker replacements')
 art = verify(V5, 'assets', 'art', 'assets_data.js', 'js/render.js', 'js/config.js',
-             'js/logistics.js', 'js/windows/widgets.js', 'js/mapgen.js', 'js/fog.js', 'js/assets.js',
+             'js/logistics.js', 'js/windows/widgets.js', 'js/fog.js', 'js/assets.js',
              revised=workers | {'assets/README.md','assets/inventory.tsv','assets_data.js','js/config.js','js/render.js','js/logistics.js'})
 # core.js and defs.js now distinguish saved era access from advancement.
 # Exercise their actions in check_release.js and verify their versioned URLs below.
@@ -60,10 +60,9 @@ config = git('show',V5+':js/config.js').decode().replace('«Проложить �
 if config != (ROOT/'js/config.js').read_text():
     raise SystemExit('Unexpected balance or scenario change')
 verify('a73363e249ad7f9f54a506e680e2920a425dc078','js/cloud.js','backend')
-# Pin the two scoped exceptions to their new bytes. Only the front pier skips
-# the rock decal. Refused building actions keep their current window open.
+# The pier is now ordinary water. Refused building actions keep their window open.
 for path, expected in {
-    'js/environment.js': '4849d6fb87d7118f747bb82d378ace04f316e6ab596f58ea3ff316065e9aa22a',
+    'js/mapgen.js': 'd07054293e0d4d1193851547fe20a5b6ad390580a278f781022baab8dd451957',
     'js/windows/core.js': '2e5be44ab0bf705c0a314f6c10e2374e1d5a5e56b80cffdb1b2e0126f27a6e12',
 }.items():
     if sha256((ROOT/path).read_bytes()).hexdigest() != expected:

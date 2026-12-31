@@ -18,7 +18,10 @@ async function check() {
   const original = fog.owned.slice(), bridge = map.bridge, floor = Math.floor;
   const y0 = floor(bridge.y0), y1 = floor(bridge.y1);
   expect(bridge.x === 33 && bridge.w === 2 && y0 === 19 && y1 === 25, 'crossing');
-  expect(map.tiles.filter(t => t.obj === TE.OBJ.RAPIDS).length === 7, 'rapids');
+  const rapids=map.tiles.filter(t=>t.obj===TE.OBJ.RAPIDS);
+  expect(rapids.map(t=>[t.x,t.y].join(',')).join(' ')==='40,21 31,23 25,24 4,26 10,29 14,30','remaining rapids');
+  const pier=map.at(35,20);
+  expect(pier.terrain===TE.TERRAIN.WATER && pier.obj===TE.OBJ.NONE,'plain water at front pier');
   for (const x of [33, 34]) for (const [a, b] of [[y0, y1], [y1, y0]]) {
     const path = TE.Logistics.walkRoute(map, [{x, y:a}], new Set([x + ',' + b]));
     expect(path && path.length === 7 && path.every(p => map.at(p.x, p.y).obj === TE.OBJ.BRIDGE), 'worker lane');
@@ -215,24 +218,27 @@ async function check() {
       if(img===r.imgs.river_wakes) foam++;
       draw(img,...args);
     };
-    for(const part of map.tiles.filter(p=>p.obj===TE.OBJ.RAPIDS)) {
+    for(const part of rapids) {
       const pos=r.toScreen(part.x+.5,part.y+.5);
       for(const t of [0,50,300,1030,22000]) env.rapids(pos.x,pos.y,part,t);
-      const pier=part.x===35 && part.y===20;
-      expect(foam===20 && calls.length===(pier?0:5) && calls.every(v=>String(v)===String(calls[0])), 'rapids '+[part.x,part.y]);
-      if (pier) {
-        const atlas=r.imgs.river_stones;
-        try {
-          r.imgs.river_stones=null;
-          env.rapids(pos.x,pos.y,part,700);
-          expect(foam===24 && !calls.length, 'pier fallback');
-        } finally {r.imgs.river_stones=atlas;}
-      }
+      expect(foam===20 && calls.length===5 && calls.every(v=>String(v)===String(calls[0])), 'rapids '+[part.x,part.y]);
       calls.length=foam=0;
     }
   } finally { r.ctx=actual; Object.assign(r.cam,originalCamera); }
   const pierMill=TE.canPlaceBuilding(map,fog,'water_mill',35,18);
-  expect(map.at(35,20).obj===TE.OBJ.RAPIDS && pierMill.ok && pierMill.nearRapids, 'front pier bonus');
+  expect(pierMill.ok && !pierMill.nearRapids && !TE.canPlaceBuilding(map,fog,'road',35,20).ok, 'front pier placement');
+  const drawRapids=r.drawRapids, atlas=r.imgs.river_stones;
+  try {
+    r.drawRapids=function(x,y,t,now) {
+      expect(t!==pier,'unexpected pier foam or label');
+      drawRapids.call(this,x,y,t,now);
+    };
+    r.centerOn(35.5,20.5);
+    for(const zoom of [.3,1,1.6]) {
+      r.cam.zoom=zoom;
+      for(const img of [atlas,null]) { r.imgs.river_stones=img; r.draw(epoch+6600); }
+    }
+  } finally { r.drawRapids=drawRapids; r.imgs.river_stones=atlas; Object.assign(r.cam,originalCamera); }
   const mill = TE.canPlaceBuilding(map,fog,'water_mill',30,19);
   expect(mill.ok && mill.nearRapids && cfg.rapidsBonus===.2,'water mill');
   TE.placeBuilding(map,'water_mill',30,19,mill.nearRapids);

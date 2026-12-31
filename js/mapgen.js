@@ -55,7 +55,31 @@ TE.generateMap = function (cfg) {
     t.ox = 0; t.oy = 0;   // у берега без джиттера, чтобы не свисали над водой
   }
   for (const t of tiles) if (t.obj === O.MEGA_RES) t.obj = O.NONE;   // страховка: клеток гряды на карте не бывает
+  // Clear after generation so the seeded stream and all other sites stay identical.
+  TE.clearPierRapid(map);
   return map;
+};
+
+TE.hasNearbyRapids = function (map, x, y, w, h) {
+  for (let j = -2; j <= h + 1; j++) for (let i = -2; i <= w + 1; i++) {
+    if (map.at(x + i, y + j)?.obj === TE.OBJ.RAPIDS) return true;
+  }
+  return false;
+};
+
+// One former rapid at the front pier. A saved mill can occupy the tile itself.
+// Check other rapids on the bare river, before buildings obscured their cells.
+TE.clearPierRapid = function (map, base = map) {
+  const x = 35, y = 20, tile = map.at(x, y);
+  if (tile?.obj === TE.OBJ.RAPIDS) tile.obj = TE.OBJ.NONE;
+  for (const b of map.buildings) {
+    if (b.type !== 'water_mill' || !b.nearRapids) continue;
+    if (x < b.x - 2 || x > b.x + b.w + 1 || y < b.y - 2 || y > b.y + b.h + 1) continue;
+    if (!TE.hasNearbyRapids(base, b.x, b.y, b.w, b.h)) {
+      b.nearRapids = false;
+      b.progressBonus = 0;
+    }
+  }
 };
 
 TE.canPlaceBuilding = function (map, fog, type, x, y) {
@@ -97,12 +121,7 @@ TE.canPlaceBuilding = function (map, fog, type, x, y) {
   }
   if (def.needsWater && !hasNorthTile) return { ok: false, reason: 'Ставь лесопилку на правом берегу реки (не со стороны леса)!' };
   if (def.needsWater && !hasWaterOrShore) return { ok: false, reason: 'Водяная лесопилка должна касаться русла или берега реки!' };
-  if (def.needsWater) {
-    for (let j = -2; j <= h + 1; j++) for (let i = -2; i <= w + 1; i++) {
-      const nt = map.at(x + i, y + j);
-      if (nt && nt.obj === O.RAPIDS) nearRapids = true;
-    }
-  }
+  if (def.needsWater) nearRapids = TE.hasNearbyRapids(map, x, y, w, h);
   if (type === 'stone_market') {
     for (let j = -2; j <= h + 1; j++) for (let i = -2; i <= w + 1; i++) {
       const nt = map.at(x + i, y + j);

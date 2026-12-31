@@ -4954,6 +4954,7 @@
       map.buildings.push(b);
       if (!b.def.isRoad) for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const t = map.at(b.x + i, b.y + j); if (t) { t.obj = TE.OBJ.BUILDING; t.building = b; } }
     }
+    TE.clearPierRapid(map, base);
     // Состояние: ключи интерфейса оставляем, остальное — из снимка
     for (const k of Object.keys(state)) if (!SAVE_SKIP_STATE[k] && !(k in s.state)) delete state[k];
     for (const k of Object.keys(s.state)) state[k] = dec(s.state[k], k);

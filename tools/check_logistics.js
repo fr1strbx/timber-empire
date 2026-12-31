@@ -281,10 +281,38 @@ async function cargoChecks() {
   console.log('Cargo: both eras, cancellation, changed or stale reservations, repeated clicks, background, interrupted paths, full/alternate/demolished storage, legacy and restore passed');
 }
 
+async function pierWater() {
+  // One former rapid, a mill directly on it, and the neighbouring genuine rapid.
+  for(const [x,y,bonus] of [[36,18,false],[35,18,false],[30,19,true]]) {
+    const g=await town();
+    const mill=g.build('water_mill',{x,y});
+    assert.equal(mill.nearRapids,bonus);
+    if(g.roadOffer(mill))assert(g.layRoadLinkForBuilding(mill));
+    assert(g.assignStaff(mill));
+    g.wait(()=>mill.staffArrived,'sawyer',60);
+    const save=copy(g.snapshotGame()), old=save.buildings.find(b=>b.type==='water_mill');
+    old.nearRapids=true; old.progressBonus=.8;
+    if(x===36)save.tiles.push([20*g.map.W+35,{obj:O.RAPIDS}]);
+    save.productionMs=0;
+    assert(g.restoreGame(save));
+    assert.equal(g.b('water_mill').nearRapids,bonus);
+    assert.equal(g.b('water_mill').progressBonus,bonus ? .8 : 0);
+    assert.equal(g.map.at(35,20).obj,x===35?O.BUILDING:O.NONE);
+    assert.equal(g.s.planks,save.state.planks);
+    assert(g.restoreGame(copy(g.snapshotGame())));
+    const {planks,logs}=g.s;
+    g.delay(12);
+    assert.equal(g.s.logs,logs-5);
+    assert.equal(g.s.planks,planks+(bonus?6:5));
+  }
+  console.log('Pier water: old saves, occupied tile, five normal boards and six at surviving rapids OK');
+}
+
 (async()=>{
   if (process.argv.includes('--cargo-only')) return cargoChecks();
   await accessMatrix();
   await networks();
+  await pierWater();
   await cargoChecks();
   if(process.argv.includes('--browser'))await browserChecks();
 })().catch(e=>{console.error(e);process.exitCode=1;});
