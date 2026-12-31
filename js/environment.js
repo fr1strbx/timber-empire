@@ -307,6 +307,80 @@ TE.Environment = class {
     return path;
   }
 
+  // Decorative topology only. True visibility always comes from state.
+  // Trace continuous visible regions, close narrow bays bracketed by the
+  // SAME region, then flood only unseen ground reachable from the map rim.
+  // Separate settlements must not create an imaginary link across a gap.
+  bankEnvelope(state) {
+    const {W,H}=this.r.map, n=state.length, labels=new Uint16Array(n);
+    const queue=new Uint16Array(n), envelope=state.map(v=>v===2 ? 2 : 0);
+    const flood=(start,id,visible)=>{
+      const visit=i=>{
+        if (!labels[i] && !!envelope[i]===visible) {
+          labels[i]=id; queue[end++]=i;
+        }
+      };
+      let end=0;
+      visit(start);
+      for (let j=0;j<end;j++) {
+        const i=queue[j], x=i%W;
+        if (x) visit(i-1);
+        if (x<W-1) visit(i+1);
+        if (i>=W) visit(i-W);
+        if (i<n-W) visit(i+W);
+      }
+    };
+    for (let i=0;i<n;i++) if (envelope[i] && !labels[i]) flood(i,i+1,true);
+    // At most two chunks (4 cells each), enough for a channel bounded by a
+    // river unlock on one side and the stone exit route on the other.
+    // The two passes consult the original labels, never chain synthetic bays.
+    const bayWidth=8;
+    const close=(start,stride,count)=>{
+      let last=-1;
+      for (let j=0;j<count;j++) {
+        const i=start+j*stride;
+        if (!labels[i]) continue;
+        if (last>=0 && j-last-1<=bayWidth && labels[i]===labels[start+last*stride])
+          for (let k=last+1;k<j;k++) envelope[start+k*stride]=2;
+        last=j;
+      }
+    };
+    for (let x=0;x<W;x++) close(x,W,H);
+    for (let y=0;y<H;y++) close(y*W,1,W);
+    // Resolve holes in the open union first, including the hints inside
+    // them. Then account for islands surrounded by the hint band alone.
+    const fillHoles=()=>{
+      labels.fill(0);
+      for (let i=0;i<n;i++) if (!envelope[i] && !labels[i] &&
+        (i<W || i>=n-W || i%W===0 || i%W===W-1)) flood(i,1,false);
+      for (let i=0;i<n;i++) if (!labels[i] && !envelope[i]) envelope[i]=2;
+    };
+    fillHoles();
+    if (state.includes(1)) {
+      for (let i=0;i<n;i++) if (!envelope[i]) envelope[i]=state[i];
+      fillHoles();
+    }
+    return envelope.every((v,i)=>state[i]===v) ? state : envelope;
+  }
+
+  // A repeatable, landmark-free meadow for sealed inlets. This painter has
+  // no access to terrain IDs, the world seed, resources or other scene data.
+  meadow(ctx) {
+    if (this.meadowBrush) return this.meadowBrush;
+    const {TW,TH,imgs}=this.r, c=this.surface(6*TW,6*TH), g=c.getContext('2d');
+    g.fillStyle='#82a72a'; g.fillRect(0,0,c.width,c.height);
+    const mix=['00','00','02','07','09','09','11','13'];
+    g.imageSmoothingQuality='high';
+    for (let j=0;j<=12;j++) for (let i=j%2;i<=12;i+=2) {
+      const variant=mix[Math.floor(TE.hash2(i%12,j%12,385)*mix.length)];
+      const image=imgs['grass2_'+variant];
+      if (!image?.width) continue;
+      const margin=4*TW/(image.width-8);
+      g.drawImage(image,(i-1)*TW/2-margin,(j-1)*TH/2-margin,TW+2*margin,TH+2*margin);
+    }
+    return this.meadowBrush=ctx.createPattern(c,'repeat');
+  }
+
   // Reuse just the material of a known edge. A brush of meadow or water
   // breaks up the silhouette without looking up any unknown tile contents.
   pigments(ctx) {
@@ -358,15 +432,15 @@ TE.Environment = class {
 
   // An optical distance field in world space, used only for clouds. The two
   // exact Path2D unions are still the sole authorities for pixel visibility.
-  fogField(open, seen) {
+  fogField(open, seen, mask) {
     const r = this.r, step = 6, perimeter = [];
     const sides = [[0,1],[1,0],[0,-1],[-1,0]];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const {x,y} of r.map.tiles) {
-      if (!r.fog.get(x,y)) continue;
+      if (!mask[y*r.map.W+x]) continue;
       const p = r.toScreen(x+.5, y+.5);
       if (sides.some(([dx,dy]) =>
-        !r.map.at(x+dx,y+dy) || !r.fog.get(x+dx,y+dy))) perimeter.push(p);
+        !r.map.at(x+dx,y+dy) || !mask[(y+dy)*r.map.W+x+dx])) perimeter.push(p);
       x0 = Math.min(x0,p.x); x1 = Math.max(x1,p.x);
       y0 = Math.min(y0,p.y); y1 = Math.max(y1,p.y);
     }
@@ -565,8 +639,12 @@ TE.Environment = class {
     return {c,left,top,scale};
   }
 
-  paintFog(open, seen) {
-    const field = this.fogField(open,seen);
+  paintFog(open, seen, mask=this.bankEnvelope(this.r.fog.state)) {
+    // The same envelope is derived in the worker from the visibility bytes.
+    if (!mask.every((v,i)=>v===this.r.fog.state[i])) {
+      open=this.outline(2,mask); seen=this.outline(1,mask);
+    }
+    const field=this.fogField(open,seen,mask);
     const rim = this.fogSkirt(field);
     const back = this.fogVolume(field,false), front = this.fogVolume(field,true);
     const origin = { left:field.left, top:field.top, w:field.w, h:field.h };
@@ -584,11 +662,16 @@ TE.Environment = class {
       p.rect(-16384, -16384, 32768, 32768); p.addPath(path);
       return p;
     };
+    const mask=this.bankEnvelope(state), pockets=mask.map((v,i)=>state[i] ? 0 : v);
+    const hasBays=pockets.some(Boolean);
+    const coast=hasBays ? this.outline(1,mask) : seen;
+    const outside=inverse(open), hidden=inverse(seen);
+    const banks=mask===state ? outside : inverse(this.outline(2,mask));
     // Suppress work for fully hidden reaches without affecting reveal rules.
     const channel = Array.from({ length: r.map.W }, (_, x) => {
       const mid = Math.floor(TE.riverY(x + .5));
       for (let a = x-1; a <= x+1; a++) for (let b = mid-4; b <= mid+4; b++)
-        if (r.map.at(a, b) && r.fog.get(a, b)) return true;
+        if (r.map.at(a,b) && mask[b*r.map.W+a]) return true;
       return false;
     });
     // A grass sprite has a small bleed across a shared edge. Only the
@@ -599,14 +682,19 @@ TE.Environment = class {
       for (let j=Math.max(0,y-1);j<=Math.min(H-1,y+1);j++)
         ground.fill(1,j*W+Math.max(0,x-1),j*W+Math.min(W,x+2));
     }
-    const gained=defer && this.changes(cached.sky.basis,state,true);
-    const gains=gained?.length ? this.outline(2,state.map((v,i)=>v===2 && cached.sky.basis[i]!==2 ? 2 : 0)) : null;
-    return { open, seen, outside:inverse(open), hidden:inverse(seen), channel, ground,
-      water:this.wetMargins(state,seen),
+    // Fade the stale bank from the entire new optical edge, including bays.
+    // During a burst its source can predate the last logical snapshot.
+    const prior=defer && (cached.sky.basis===cached.state ? cached.mask : this.bankEnvelope(cached.sky.basis));
+    const gained=defer && this.changes(prior,mask,true);
+    const gains=gained?.length ? this.outline(2,mask.map((v,i)=>v===2 && prior[i]!==2 ? 2 : 0)) : null;
+    return { open, seen, outside, hidden, channel, ground,
+      water:this.wetMargins(mask,coast), banks, offshore:hasBays ? inverse(coast) : hidden, mask,
+      pocket:hasBays ? this.outline(2,pockets) : null,
+      edge:hasBays ? this.outline(1,pockets) : null,
       state, hints:state.includes(1),
       gains, pendingBounds:gains && this.bounds(gained,160),
       pendingHint:defer && state.some((v,i)=>v===1 && !cached.sky.basis[i]),
-      sky:defer ? cached.sky : { ...this.paintFog(open,seen), basis:state } };
+      sky:defer ? cached.sky : { ...this.paintFog(open,seen,mask), basis:state } };
   }
 
   // Small, soft material masks along the *seen* boundary. Use only public
@@ -649,8 +737,10 @@ TE.Environment = class {
   edgePatch(layer,m) {
     const {size,pad,contour}=layer.water, scale=.25, d=size+2*pad;
     const {c,g}=this.stamp(m.left-pad,m.top-pad,d,d,scale);
-    g.fillStyle='#303c4a'; g.fillRect(m.left-pad,m.top-pad,d,d);
-    this.blit(g,layer.sky.rim);
+    // A water patch can include *dry* ground. Restore exactly the same
+    // backing as the viewport, including its temporary new-shore pigment,
+    // rather than the old sky's dark underside under a newly closed inlet.
+    this.seal(g,layer,true);
     g.lineCap='round';g.lineWidth=65;
     g.globalCompositeOperation='destination-out';g.filter='blur(3px)';
     g.stroke(contour);
@@ -669,7 +759,7 @@ TE.Environment = class {
     ctx.restore();
     if (!patches.length) return;
     const {a:z,e:tx,f:ty}=ctx.getTransform();
-    ctx.save();ctx.clip(layer.hidden,'evenodd');ctx.resetTransform();
+    ctx.save();ctx.clip(layer.offshore,'evenodd');ctx.resetTransform();
     for (const m of patches) {
       const u=tx+z*m.left,v=ty+z*m.top,x=Math.round(u),y=Math.round(v);
       const w=Math.round(u+size*z)-x,h=Math.round(v+size*z)-y;
@@ -706,6 +796,16 @@ TE.Environment = class {
         if (window.requestIdleCallback) requestIdleCallback(warm,{timeout:1200});
         else setTimeout(warm,100);
       }
+    } else if (previous.sky.basis === previous.state &&
+               this.reveals.every(e=>e.haze) &&
+               next.mask.every((v,i)=>v===previous.mask[i] && next.state[i]>=previous.state[i])) {
+      // Unlocking a sheltered inlet can leave the entire optical contour
+      // unchanged. Keep the current volumes and their drift. The only
+      // atmospheric pixels on that land are the 4% hint wash. Fade those
+      // in place, with no capture, curl atlas or duplicate worker render.
+      next.sky = {...previous.sky, basis:next.state};
+      const delta = next.state.map((v,i)=>v===2 && previous.state[i]===1 ? 2 : 0);
+      if (delta.some(Boolean)) this.reveals.push({start:now,delta,haze:this.outline(2,delta)});
     } else {
       const reveal = this.makeTransition(previous,next,distance,now);
       if (reveal) {
@@ -718,7 +818,12 @@ TE.Environment = class {
       // other open cells, also when a later reward adds another delta.
       for (const event of this.reveals) {
         for (let i=0; i<next.state.length; i++) if (next.state[i]!==2) event.delta[i]=0;
-        const protectedCells = next.state.map((v,i)=>v===1 || (v===2 && !event.delta[i]) ? 2 : 0);
+        if (event.haze) {
+          event.haze = this.outline(2,event.delta);
+          continue;
+        }
+        const protectedCells = next.state.map((v,i)=>v===1 ||
+          (v===2 && !event.delta[i]) || (!v && next.mask[i]===2 && !event.enclosed[i]) ? 2 : 0);
         const pass = new Path2D();
         pass.rect(-16384,-16384,32768,32768);
         event.protection = this.outline(2,protectedCells);
@@ -748,7 +853,7 @@ TE.Environment = class {
         !window.createImageBitmap || this.noWorker) return synchronous();
     try {
       if (!this.painter) {
-        const worker = new Worker('js/fog-worker.js?v=shore-depth-v1');
+        const worker = new Worker('js/fog-worker.js?v=world-cohesion-v4');
         worker.onmessage = ({data}) => {
           if (data.strip) {
             if (this.strips.has(data.x)) data.strip.c.close();
@@ -844,6 +949,11 @@ TE.Environment = class {
   makeTransition(old,layer,distance,now) {
     const points = this.changes(old.state,layer.state,true);
     if (!points.length) return null;
+    // Joining opposite banks can turn a still-sealed bay into an interior
+    // pocket. Retire its OLD decorative volume on the same clock. It never
+    // joins the playable delta and remains opaque through the whole event.
+    const enclosed=layer.mask.map((v,i)=>v===2 && !layer.state[i] && old.mask[i]!==2 ? 2 : 0);
+    if (enclosed.some(Boolean)) points.push(...this.changes(old.mask,enclosed,true));
     const r = this.r, delta = new Uint8Array(layer.state.length);
     const {left,top,w,h} = this.bounds(points,200);
     const scale = Math.min(1/3,Math.sqrt(840000/(w*h)));
@@ -855,7 +965,9 @@ TE.Environment = class {
     const curls = [];
     let far = 1, dx = 0, dy = 0;
     for (const {i,x,y,p} of points) {
-      delta[i] = 2;
+      if (!enclosed[i]) delta[i]=2;
+      // Already sheltered cells have no dense cloud to disperse.
+      if (old.mask[i]===2) continue;
       const a = at(x+1,y)-at(x-1,y), b = at(x,y+1)-at(x,y-1);
       const angle = Math.atan2((a+b)*r.TH,(a-b)*r.TW);
       dx += Math.cos(angle); dy += Math.sin(angle);
@@ -869,7 +981,7 @@ TE.Environment = class {
     }
     const base = Math.max(1,points.length);
     const mask = ()=>this.travelMask(left,top,w,h,at,far);
-    return { start:now, delta,  body, mask, curls,
+    return { start:now, delta, enclosed, body, mask, curls,
       dx:dx/base, dy:dy/base, film:this.stamp(left,top,w,h,scale), w,h };
   }
 
@@ -904,6 +1016,14 @@ TE.Environment = class {
   retreat(ctx,e,now) {
     const p = (now-e.start)/this.duration;
     if (p>=1 || p<0) return;
+    if (e.haze) {
+      ctx.save();
+      ctx.globalAlpha *= 1-this.ease(p);
+      ctx.fillStyle='rgba(225,234,245,.04)';
+      ctx.fill(e.haze,'evenodd');
+      ctx.restore();
+      return;
+    }
     const {film,body,dx,dy,w,h} = e, {g,left,top} = film, q = this.ease(p);
     const transform = ctx.getTransform();
     if ((left+w)*transform.a+transform.e<0 || (top+h)*transform.d+transform.f<0 ||
@@ -925,7 +1045,9 @@ TE.Environment = class {
         g.drawImage(veil,a.strand<.5?0:sw,0,sw,sh,x-s*.68+a.vx*f*.4,y-s*.18,s*1.36,s*.44);
       }
     }
-    if (p>0) {
+    // The first frame needs the same feathered border as every later
+    // frame, otherwise the local capture leaves a one-frame rectangle.
+    {
       const mask = e.frames || (e.frames=e.mask());
       const {atlas,cols,rows,steps,mix}=mask, m=mix.getContext('2d');
       const u=p*steps, i=Math.floor(u);
@@ -1004,6 +1126,19 @@ TE.Environment = class {
     if (!backdrop) ctx.clip(layer.hidden,'evenodd');
     ctx.fillStyle='#303c4a'; ctx.fillRect(-16384,-16384,32768,32768);
     this.blit(ctx,layer.sky.rim);
+    if (layer.pocket) {
+      // Extend just the empty physical island wall, then the anonymous plate.
+      ctx.fillStyle='#623e22'; ctx.fill(layer.edge,'evenodd');
+      ctx.fillStyle=this.meadow(ctx); ctx.fill(layer.pocket,'evenodd');
+      if (!layer.tint) {
+        const {left,top,w,h}=this.bounds(this.changes(layer.state,layer.mask),64);
+        const tint=this.stamp(left,top,w,h,.1);
+        tint.g.fillStyle='rgba(97,136,163,.19)'; tint.g.fill(layer.pocket,'evenodd');
+        this.feather(tint.g,layer.pocket);
+        layer.tint=tint;
+      }
+      this.blit(ctx,layer.tint);
+    }
     // While the old sky is in flight its dark inner edge can now be in
     // the middle of the new bank. Underlay a sample of anonymous meadow
     // just beyond that edge. Water is always projected after this pass.
@@ -1024,11 +1159,6 @@ TE.Environment = class {
   atmosphere(ctx,layer,now,hints=false,isolated=false) {
     const {sky} = layer;
     ctx.globalAlpha = 1;
-    if (hints) {
-      ctx.save(); ctx.clip(layer.seen,'evenodd');
-      ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
-      ctx.restore();
-    }
     // Until the painter replies the old sky and departing film both
     // contain the same bank. Feather the old side too, on a bounded
     // atmosphere-only surface. Never punch a hole in the game canvas.
@@ -1060,13 +1190,14 @@ TE.Environment = class {
   }
 
   exterior(layer,now) {
-    const points = this.changes(layer.sky.basis,layer.state);
+    const points = this.changes(this.bankEnvelope(layer.sky.basis),layer.mask);
     if (!points.length) return null;
     // The furthest centre is 841 world pixels from a changed tile. Include
     // its largest lobe and drift, but leave the rest of the map untouched.
     const {left,top,w,h} = this.bounds(points,1180);
     const patch = this.stamp(left,top,w,h,Math.min(.2,Math.sqrt(980000/(w*h))));
     this.atmosphere(patch.g,layer,now,false,true);
+    if (layer.hints) this.feather(patch.g,layer.seen);
     patch.start = now;
     patch.end = now+1350;
     return patch;
@@ -1079,12 +1210,17 @@ TE.Environment = class {
     const pending = layer.pendingHint && layer.sky.basis!==layer.state;
     const shared = layer.hints && !pending;
     if (!cloudsOnly) this.seal(ctx,layer);
-    ctx.save(); ctx.clip(shared ? layer.outside : layer.hidden,'evenodd');
+    if (layer.hints) {
+      ctx.save(); ctx.clip(layer.outside,'evenodd');
+      ctx.fillStyle='rgba(225,234,245,.04)';ctx.fill(layer.seen,'evenodd');
+      ctx.restore();
+    }
+    ctx.save(); ctx.clip(shared ? layer.banks : layer.offshore,'evenodd');
     this.atmosphere(ctx,layer,now,shared);
     ctx.restore();
     if (pending) {
       ctx.save(); ctx.clip(layer.seen,'evenodd'); ctx.clip(layer.outside,'evenodd');
-      ctx.fillStyle = 'rgba(225,234,245,.04)'; ctx.fillRect(-16384,-16384,32768,32768);
+      ctx.clip(layer.banks,'evenodd');
       this.drift(ctx,layer.sky,now,.68);
       ctx.restore();
     }

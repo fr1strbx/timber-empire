@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timber Empire · Road connections</title>
+<style>
+  body { margin: 0 auto; padding: 32px; max-width: 1420px; background: #252920; color: #fcf4da;
+    font: 16px/1.45 system-ui, sans-serif }
+  h1, h2 { font-family: Georgia, serif; font-weight: 400; margin-bottom: 0 }
+  h1 { margin-top: 0; font-size: 36px }
+  p { margin: .4rem 0 1.25rem; color: #dfd5b6 }
+  section { display: grid; gap: 3px; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); margin-top: .7rem }
+  figure { margin: 0; position: relative; background: #809b47 }
+  figcaption { position: absolute; top: 0; left: 0; background: #222a20cf; padding: 2px 7px; font-size: 13px }
+  img { display: block; width: 100%; height: auto }
+  .corners { width: min(100%,768px); background: #809b47; margin-top: .8rem }
+</style>
+<h1>Timber Empire · Road connections</h1>
+<p>One 128 × 64 world cell per tile. Add the neighbour bits NE 1, SE 2, SW 4 and NW 8.
+The bridge also connects. The green background shows transparent areas.</p>
+<script>
+  const dir='../../assets/terrain/roads/';
+  for (const material of ['dirt','stone']) {
+    document.body.insertAdjacentHTML('beforeend','<h2>'+(material==='dirt'?'Packed earth':'Stone paving')+'</h2>');
+    const grid=document.body.appendChild(document.createElement('section'));
+    for (let i=0;i<16;i++) {
+      const id = String(i).padStart(2,'0'), key='road_'+material+'_'+id;
+      grid.insertAdjacentHTML('beforeend','<figure><img src="'+dir+key+'.png" alt="'+key+'"><figcaption>'+id+'</figcaption></figure>');
+    }
+  }
+</script>
+<h2>Paved corners</h2>
+<p>Read left to right, row by row. The bits 1, 2, 4 and 8 denote stone on the upper,
+right, left and lower cell of a complete 2 × 2 area.</p>
+<img class="corners" src="../../assets/terrain/roads/road_corners.png" alt="All 16 material combinations">
+</html>

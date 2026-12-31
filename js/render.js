@@ -68,7 +68,20 @@ TE.Renderer = class {
     const imgs = {}; for (let i = 0; i < 16; i++) { const k = 'grass2_' + String(i).padStart(2, '0'), im = this.imgs[k];
       let sc = Math.min(1, key / (im.naturalWidth - 2 * P)); if (sc >= 1) { imgs[k] = im; continue; }
       let src = im, w = im.naturalWidth, h = im.naturalHeight;
-      while (w * sc < w / 2) { const c = document.createElement('canvas'); c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); src = c; sc *= w / c.width; w = c.width; h = c.height; }
+      // Reuse the exact half-size intermediates between zoom steps. Keys
+      // belong to this renderer's fixed grass set, never to map cells or frames.
+      while (sc < .5) {
+        const levels = this.grassHalves || (this.grassHalves = new WeakMap());
+        let c = levels.get(src);
+        if (!c) {
+          c = document.createElement('canvas');
+          c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2);
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+          g.drawImage(src, 0, 0, c.width, c.height);
+          levels.set(src, c);
+        }
+        src = c; sc *= w / c.width; w = c.width; h = c.height;
+      }
       const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); imgs[k] = c; }
     return (this.g2cache = { key, imgs }); }
   drawGrassV2(ctx=this.ctx) { const { map, TW, TH, canvas } = this, z = this.cam.zoom, im0 = this.imgs.grass2_00, k = TW / (im0.naturalWidth - 8);   // ромб = TW, поля 4 px
@@ -203,6 +216,9 @@ TE.Renderer = class {
       if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
       this.drawRoadTile(t, p.x, p.y);
     }
+    for (const b of map.buildings) {
+      if (fog.get(b.x, b.y) === 2) this.drawLanding(b);
+    }
     if (this.siteEffects.length) this.drawSiteEffects(now);
     this.drawWagons(now);
 
@@ -235,6 +251,10 @@ TE.Renderer = class {
       this._visible = objects;
       this._occupants = objects.map(t => t.building);
       this.drawOrder = this.depthOrder(objects);
+    }
+    // Paint all ground layers before ANY wall, tree or moving character.
+    for (const t of this.drawOrder) {
+      if (t.obj === O.BUILDING) this.drawBuildingGround(t.building, now);
     }
     for (const t of this.drawOrder) {
       const p = this.toScreen(t.x, t.y);
@@ -468,9 +488,10 @@ TE.Renderer = class {
       }
       const m = (isRoadAt(t.x, t.y - 1) ? 1 : 0) | (isRoadAt(t.x + 1, t.y) ? 2 : 0) | (isRoadAt(t.x, t.y + 1) ? 4 : 0) | (isRoadAt(t.x - 1, t.y) ? 8 : 0);
       const img = this.imgs[(isStone ? 'road_stone_' : 'road_dirt_') + String(m).padStart(2, '0')];
-      // спрайт = ромб клетки + прозрачные поля 4 px (PAD) со всех сторон; альфа-ромб шире номинала на 2 px — без швов
+      // 4 px registration margin. Connected arms overlap only at the shared mouth.
       if (img && img.complete && img.naturalWidth) { const P = 4, k = this.TW / (img.naturalWidth - 2 * P);
         this.ctx.drawImage(img, sx - this.TW / 2 - P * k, sy - P * k, img.naturalWidth * k, img.naturalHeight * k);
+        if (!isRail && (m & 9) === 9) this.drawRoadCorner(t, sx, sy, k);
         if (isRail) this.drawRailTrack(t, sx, sy);
         return; }
     }
@@ -692,6 +713,81 @@ TE.Renderer = class {
     return b.def.sprite;
   }
 
+  // The +x,+y cell renders last. Its top vertex closes a paved 2x2 block
+  // once. Require four visible road surfaces before sampling the diagonal.
+  drawRoadCorner(t, sx, sy, k) {
+    const atlas = this.imgs.road_corners;
+    if (!atlas?.naturalWidth) return;
+    let mask = 0;
+    for (let i = 0; i < 4; i++) {
+      const x = t.x - 1 + (i & 1), y = t.y - 1 + (i >> 1);
+      if (this.fog.get(x, y) !== 2) return;
+      const obj = this.map.at(x, y)?.obj;
+      if (obj === TE.OBJ.ROAD_STONE) mask |= 1 << i;
+      else if (obj !== TE.OBJ.ROAD_DIRT) return;
+    }
+    const w = atlas.naturalWidth / 4, h = atlas.naturalHeight / 4;
+    this.ctx.drawImage(atlas, (mask & 3) * w, (mask >> 2) * h, w, h,
+      sx - k * w / 2, sy - k * h / 2, k * w, k * h);
+  }
+
+  // Join only a real step to contiguous visible dirt or stone. Sampling
+  // the matching straight tile preserves surface grain at the road mouth.
+  drawLanding(b) {
+    const img = this.imgs[this.getBuildingSpriteKey(b)] || this.imgs[b.def.sprite];
+    const a = window.ART_REGISTRATION?.[img?.teKey], step = a?.step;
+    if (!step || b.w !== a.plan[0] || b.h !== a.plan[1]) return;
+    const side = step.edge === 'x', [x, y] = step.at, half = step.halfWidth;
+    const along = side ? y : x, end = (side ? b.w : b.h) + 0.36;
+    const near = (side ? x : y) - 0.035;
+    let surface;
+    for (let i = Math.floor(along - half); i <= Math.floor(along + half); i++) {
+      const cell = this.map.at(b.x + (side ? b.w : i), b.y + (side ? i : b.h));
+      if (!cell || this.fog.get(cell.x, cell.y) !== 2 ||
+          (cell.obj !== TE.OBJ.ROAD_DIRT && cell.obj !== TE.OBJ.ROAD_STONE) ||
+          (surface && surface !== cell.obj)) return;
+      surface = cell.obj;
+    }
+    const image = this.imgs['road_' + (surface === TE.OBJ.ROAD_DIRT ? 'dirt_' : 'stone_') + (side ? '10' : '05')];
+    if (!image?.naturalWidth) return;
+    const p = side ? this.footprint(b.x + near, b.y + along - half, end - near, 2 * half)
+                   : this.footprint(b.x + along - half, b.y + near, 2 * half, end - near);
+    const ctx = this.ctx, k = this.TW / (image.naturalWidth - 8);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(p.T.x, p.T.y);
+    ctx.lineTo(p.R.x, p.R.y); ctx.lineTo(p.B.x, p.B.y); ctx.lineTo(p.L.x, p.L.y);
+    ctx.closePath(); ctx.clip();
+    ctx.drawImage(image, p.cx - k * image.width / 2, p.cy - k * image.height / 2, k * image.width, k * image.height);
+    ctx.restore();
+  }
+
+  drawBuildingGround(b, now = 0) {
+    const ctx = this.ctx, sh = this.buildingShadow(b);
+    const foot = this.footprint(b.x, b.y, b.w, b.h);
+    if (sh) {
+      const rect = this.buildingSpriteRect(b, foot);
+      if (rect) ctx.drawImage(sh, rect.x, rect.y, rect.w, rect.h);
+    }
+    const selected = this.selectedBuilding === b;
+    if (!selected && !b.problemBlink) return;
+    const { T, R, B, L } = foot, z = this.cam.zoom;
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(T.x, T.y); ctx.lineTo(R.x, R.y);
+    ctx.lineTo(B.x, B.y); ctx.lineTo(L.x, L.y); ctx.closePath();
+    if (b.problemBlink) {
+      ctx.globalAlpha = 0.28 + 0.5 * Math.abs(Math.sin(now / 180));
+      ctx.fillStyle = b.problemBlink === 'yellow' ? '#ffc428' : b.problemBlink === 'orange' ? '#f0821e' : '#ba1c16';
+      ctx.fill();
+    }
+    if (selected) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255, 213, 106, 0.18)'; ctx.fill();
+      ctx.setLineDash([10 / z, 6 / z]); ctx.lineDashOffset = -performance.now() / (60 * z);
+      ctx.lineWidth = 3 / z; ctx.strokeStyle = '#ffd56a';
+      ctx.shadowColor = 'rgba(255, 200, 80, .9)'; ctx.shadowBlur = 8; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawBuilding(b, now = 0) {
     const ctx = this.ctx;
     const foot = this.footprint(b.x, b.y, b.w, b.h);
@@ -701,8 +797,6 @@ TE.Renderer = class {
       const { img, x, y, w, h, art } = rect;
       const { pile, baked } = art;
       const fx = b.type === img.teKey ? art.fx : null;
-      const sh = this.buildingShadow(b);
-      if (sh) ctx.drawImage(sh, x, y, w, h);
       ctx.drawImage(img, x, y, w, h);
 
       // Пена в месте контакта водяного колеса с рекой.
@@ -740,13 +834,7 @@ TE.Renderer = class {
     // Подпись «Название (ур. N)» под зданием — скрыта с 2026-11-29; вернуть: TE.SHOW_BUILDING_LABELS = true или ?labels=1
     if (TE.SHOW_BUILDING_LABELS) this.label(cx, B.y + 12, b.level > 1 ? `${b.def.name} (ур. ${b.level})` : b.def.name, 15);
     if (b.problemBlink) {
-      const pulse = 0.28 + 0.5 * Math.abs(Math.sin(now / 180));
-      ctx.save();
-      ctx.globalAlpha = pulse;
       const orange = b.problemBlink === 'orange';
-      ctx.fillStyle = b.problemBlink === 'yellow' ? 'rgba(255, 196, 40, 0.85)' : orange ? 'rgba(240, 130, 30, 0.85)' : 'rgba(186, 28, 22, 0.9)';
-      ctx.beginPath(); ctx.moveTo(T.x, T.y); ctx.lineTo(R.x, R.y); ctx.lineTo(B.x, B.y); ctx.lineTo(L.x, L.y); ctx.closePath(); ctx.fill();
-      ctx.restore();
       const why = b.problemShort || (b.problemBlink === 'yellow' ? 'Простаивает: нет сырья' : 'Простаивает');
       this.label(cx, T.y - 16, why, 12, b.problemBlink === 'yellow' ? '#ffe066' : orange ? '#ffc078' : '#ffb4a8', orange ? 'steam' : 'warning');
     } else if (b.problemCode === 'en-route') {
@@ -928,6 +1016,26 @@ TE.Renderer = class {
     if (w.x >= x && w.y < b.y) return w.x - x < b.y - w.y;
     if (w.y >= y && w.x < b.x) return w.y - y < b.x - w.x;
     return w.x < x && w.y < y;
+  }
+  // Sample the displayed pose on a wall click. Do not advance its walk phase.
+  workerHit(w, x, y, now) {
+    if (!this._workerPick) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      this._workerPick = c.getContext('2d', { willReadFrequently: true });
+    }
+    const pick = this._workerPick, keep = this.ctx;
+    pick.resetTransform(); pick.clearRect(0, 0, 1, 1);
+    pick.translate(-x, -y);
+    this.ctx = pick;
+    try {
+      this.drawWorkers(now, [{ ...w }]);
+      return pick.getImageData(0, 0, 1, 1).data[3] > 100;
+    } catch (e) {
+      // A file:// canvas can be opaque to the sampler. Keep wall picking.
+      if (e.name === 'SecurityError') return false;
+      throw e;
+    } finally { this.ctx = keep; }
   }
   // Only actual foreground silhouettes can cut into the moving sprite.
   drawWorkersOccluded(now) {
@@ -1112,16 +1220,25 @@ TE.Renderer = class {
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.beginPath(); ctx.ellipse(sx, sy + 1, 13, 5.5, 0, 0, 7); ctx.fill();
     ctx.translate(sx, sy);
-    const plantDip = w.state === 'plant' ? Math.abs(Math.sin(now / 160 + (w.id || 0))) * 2 : 0;
+    // Small, non-synchronous rest gesture. Rotate about the planted foot.
+    // A sapling is lowered once in the planting interval, never while walking.
+    const phase = (now + (w.id || 0) * 1741) % 6900;
+    const idle = w.state === 'idle' && phase < 1580 ? Math.sin(Math.PI * phase / 1580) ** 2 : 0;
+    const remaining = Math.max(0, Math.min(1, (w.chopUntil - now) / 720));
+    const plant = isForester && w.state === 'plant' && Number.isFinite(remaining)
+      ? Math.sin(Math.PI * remaining) ** 2 : 0;
     if (mirror !== flipFrame) ctx.scale(-1, 1);
-    ctx.drawImage(img, -AX * K, -AY * K + plantDip, img.width * K, img.height * K);
+    if (idle || plant) ctx.rotate((side === 'front' ? -1 : 1) * (0.018 * idle + 0.049 * plant));
+    ctx.drawImage(img, -AX * K, -AY * K, img.width * K, img.height * K);
+    if (isForester && I.sapling?.width) {
+      const sp = I.sapling, sw = 17, sh = sp.height * sw / sp.width;
+      // The held sprout follows the forester. Keep the original lighting.
+      ctx.translate(side === 'front' ? -14 : 6, -52 + 12 * plant);
+      if (mirror) ctx.scale(-1, 1);
+      ctx.drawImage(sp, -sw / 2, 0, sw, sh);
+    }
     ctx.restore();
     const ms = mirror ? -1 : 1;
-    // саженец в руках лесничего (Питомник)
-    if (isForester && I.sapling && I.sapling.width) {
-      const sp = I.sapling, sw = 17, sh = sp.height * sw / sp.width;
-      ctx.drawImage(sp, sx + ms * (side === 'front' ? -14 : 6) - sw / 2, sy - 52 + plantDip, sw, sh);
-    }
     // щепки из точки удара (лезвие топора в кадре chop_2)
     if (chipAge >= 0 && chipAge < 1) {
       const hx = sx + ms * ((side === 'front' ? 18 : 14) - AX) * K, hy = sy + ((side === 'front' ? 97 : 89) - AY) * K;

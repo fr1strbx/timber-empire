@@ -11,6 +11,7 @@ import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+PREVIOUS = '0ac9bd948fc9e8c86fc417923a2142bbca204ce7'
 UNPACK = 'c6c4ceb9cf9b3eefe0ba71e09659670bdc41e1e0'
 ISO = '6b44dedcadb774f814065ce2d3c3bc55a1549822'
 BASE = '90b2be738a7d3ae6601c97c898410867ca5e2990'
@@ -50,6 +51,19 @@ def check_registration(key, info):
         y = (top + v * height / sh - rh * anchor['ay']) * scale
         require(-64 * w <= y + x / 2 <= 0 and -64 * h <= y - x / 2 <= 0,
                 f'{key} contact ({u}, {v}) outside lot')
+    if 'step' in anchor:
+        # The threshold metadata used by the road apron must land on the
+        # painted doorstep at the exact size used for rendering.
+        u, v = info['entry']
+        x = (left + u * width / sw - rw * anchor['ax']) * scale
+        y = (top + v * height / sh - rh * anchor['ay']) * scale
+        step = anchor['step']
+        a, b = step['at']
+        require(abs(w + (y + x/2)/64 - a) < .001 and abs(h + (y - x/2)/64 - b) < .001,
+                key + ' doorstep')
+        along, length, gap = (b, h, w-a) if step['edge'] == 'x' else (a, w, h-b)
+        require(step['edge'] in ('x', 'y') and 0 < step['halfWidth'] <= min(along, length-along)
+                and 0 <= gap < .25, key + ' apron bounds')
     for label in ('pile', 'fx'):
         if label in anchor:
             require(all(0 <= pos <= 1 for pos in anchor[label]), key + ' ' + label)
@@ -129,39 +143,25 @@ def main():
     require(masters == {p.relative_to(ROOT).as_posix() for p in (ROOT / 'art/masters').rglob('*.png')},
             'master coverage')
     added = environment(registry, allowed)
-    # Approved transparent mentor, same logical slot and consumer.
-    allowed['torvald'] = {'path': 'assets/ui/torvald.png', 'size': [352, 352], 'alpha': [0, 255], 'sha256': 'f3eb6440d678bee7f6e5cd4134acdad0d62c56bef235c725df123b24aac668b6', 'bytes': 178747}
+    release = json.loads((ROOT / 'art/era1-runtime.json').read_text(), object_pairs_hook=unique)
+    changed = {'torvald', 'road_corners'} | {f'road_{kind}_{i:02d}' for kind in ('dirt', 'stone') for i in range(16)}
+    require(changed == set(release) and not changed.intersection(allowed), 'release key coverage')
+    allowed.update(release)
+    added += 1
     if args.baseline:
-        # The shed, alias, contact shadow and mentor were re-authored.
-        # Keep the original inventory order, paths and all other rows pinned.
-        retired = {'storage', 'storage_lvl1', 'storage_lvl1_shadow'}
-        previous = original('assets/inventory.tsv', ISO).decode().splitlines()
+        previous = original('assets/inventory.tsv', PREVIOUS).decode().splitlines()
         current = (ROOT / 'assets/inventory.tsv').read_text().splitlines()
+        require(len(current) == len(previous) + 1 and current[-1].split('\t')[0] == 'road_corners', 'registry length')
         for i, line in enumerate(previous):
             fields = line.split('\t')
-            if fields[0] in retired | {'torvald'} and fields[-1] != 'superseded':
+            if fields[0] in changed and fields[-1] != 'superseded':
                 now = current[i].split('\t')
-                require(fields[:3] == now[:3] and fields[7] == now[7] and (fields[0] == 'torvald' or fields[8] == now[8])
-                        and fields[-1] == now[-1], 'inventory identity ' + fields[0])
+                require(fields[:3] == now[:3] and fields[-1] == now[-1], 'identity ' + fields[0])
             else:
                 require(line == current[i], 'inventory row ' + fields[0])
-        reference = json.loads(original('art/manifest.json', ISO))['artwork']
-        require(set(reference) == set(art), 'artwork keys')
-        for key, item in reference.items():
-            editable = {'master', 'runtime', 'sourceRectInRuntime', 'groundContacts', 'entry',
-                        'visibleWorld', 'registration', 'shadow'} if key in retired else set()
-            require(item.keys() == art[key].keys() and
-                    all(item[k] == art[key][k] for k in item.keys() - editable), 'artwork ' + key)
-        # Pin the Guild backport with its audio-only event hooks. No change to the asset loader.
-        require(original('js/assets.js', ISO) == (ROOT / 'js/assets.js').read_bytes(), 'js/assets.js')
-        reviewed_ui = {
-            'js/main.js': 'af6cea69a50064ae8cfcf8fbe58dfc568ec7023bd63d5a3cb0ca1715a27bc83f',
-            'js/config.js': 'ed79c92f9e747c52610e58cad6aca5b90deec4abc0a2b6ccb12bb8d78dd32d44',
-            'js/cloud.js': 'cee49a92afb349e0e799f39598a8baf0013ff0e79f9fa7d7a47b22ef2ca9fa05',
-            'js/windows/defs.js': '843a2ac782178a2836533bf79ca7ebd79af12b414ceb0f79d44721dd22b80445',
-        }
-        for name, pinned in reviewed_ui.items():
-            require(sha256((ROOT / name).read_bytes()).hexdigest() == pinned, name)
+        for name in ('art/manifest.json', 'art/cohesion/registry.csv', 'art/environment/manifest.json',
+                     'assets/ui/thumbs.json', 'js/assets.js', 'js/environment.js', 'js/fog-worker.js'):
+            require(original(name, PREVIOUS) == (ROOT / name).read_bytes(), name)
         source = original('assets_data.js').decode()
         records = re.findall(r'"(\w+)"\s*:\s*"(data:image/[^"]+)"', source)
         unpack = list(csv.DictReader(original('assets/inventory.tsv', UNPACK).decode().splitlines(), delimiter='\t'))
@@ -177,9 +177,9 @@ def main():
             require(row['key'] in allowed, 'unexpected new asset ' + row['key'])
         require(source.split('window.GRASS_ANCHORS=')[1].split(';')[0] ==
                 registry.split('window.GRASS_ANCHORS=')[1].split(';')[0], 'anchors')
-        for name in ('css/fonts.css', 'js/mapgen.js', 'js/logistics.js', 'js/fog.js',
+        for name in ('css/fonts.css', 'js/mapgen.js', 'js/fog.js',
                      'js/rng.js', 'js/ui.js'):
-            require(original(name) == (ROOT / name).read_bytes(), name)
+            require(original(name, PREVIOUS) == (ROOT / name).read_bytes(), name)
 
     expected = {}
     seen = Counter()

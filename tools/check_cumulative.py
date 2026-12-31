@@ -1,0 +1,62 @@
+"""Verify the reviewed union of the two release lines without needing branch names.
+
+Run against the integration checkout before or after the merge. For later art
+changes, update the corresponding source and its regression inventory together.
+"""
+from hashlib import sha256
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+V4 = '0ac9bd948fc9e8c86fc417923a2142bbca204ce7'
+V5 = '67dd1c1c875910defcfc93695589c673fa50248f'
+LIVE = '51440c0b9cc0da3770033728d80e014284cd642c'
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT)
+
+
+def verify(rev, *paths):
+    files = git('ls-tree', '-r', '--name-only', '-z', rev, '--', *paths).split(b'\0')[:-1]
+    if not files:
+        raise SystemExit('Missing reference ' + rev)
+    names = [name.decode() for name in files]
+    refs = [line.split()[2] for line in git('ls-tree', '-r', '-z', rev, '--', *paths).split(b'\0')[:-1]]
+    current = git('hash-object', '--', *names).splitlines()
+    if refs != current:
+        raise SystemExit('Changed approved files: ' + str([name for name, a, b in zip(names, refs, current) if a != b]))
+    print(rev[:7], 'identical source blobs:', len(names))
+    return set(names)
+
+
+# V4 art, metadata and atmospheric geometry. Later road and gameplay changes
+# in the renderer are pinned separately against the reviewed V5 tree.
+verify(V4, 'assets/buildings', 'assets/ui/thumbs', 'assets/ui/thumbs.json',
+       'art/cohesion', 'art/manifest.json', 'js/environment.js', 'js/fog-worker.js')
+art = verify(V5, 'assets', 'art', 'assets_data.js', 'js/render.js', 'js/config.js',
+             'js/logistics.js', 'js/windows', 'js/mapgen.js', 'js/fog.js', 'js/assets.js')
+if len([n for n in art if re.fullmatch(r'assets/terrain/roads/road_(stone|dirt)_\d\d.png', n)]) != 32:
+    raise SystemExit('Expected both road families')
+verify(LIVE, 'assets/audio', 'assets/ui/icons', 'assets/ui/guild', 'assets/ui/torvald.png',
+       'css', 'js/audio-files.js', 'js/audio-settings.js', 'js/audio.js', 'js/soundscape.js',
+       'js/icons_data.js', 'js/ui.js')
+html = (ROOT / 'index.html').read_text()
+for path in git('diff', '--name-only', LIVE, '--', '*.js', '*.css').decode().splitlines():
+    if path.startswith('tools/') or path.startswith('art/'):
+        continue
+    if path == 'js/fog-worker.js':
+        if "new Worker('js/fog-worker.js?v=world-cohesion-v4')" not in (ROOT/'js/environment.js').read_text():
+            raise SystemExit('Fog worker release mismatch')
+        continue
+    url = path + '?v=' + sha256((ROOT / path).read_bytes()).hexdigest()[:12]
+    if html.count('"' + url + '"') != 1:
+        raise SystemExit('Check HTML version for ' + url)
+
+for ref in (LIVE, V5, V4):
+    if not any(subprocess.run(['git','merge-base','--is-ancestor',ref,tip],
+                              cwd=ROOT, stderr=subprocess.DEVNULL).returncode == 0
+               for tip in ('HEAD','MERGE_HEAD')):
+        raise SystemExit('Missing ancestry ' + ref)
+print('Approved sources, direct cache versions and merge ancestry OK')

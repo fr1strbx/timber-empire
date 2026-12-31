@@ -305,5 +305,5 @@ TE.Logistics = (function () {
     return out.reverse();
   }
 
-  return { crewSlots, crewList, crewCount, crewArrived, isCrew, crewEff, isForestTile, isWalkTile, walkRoute, isPathTile, neighborsOf, roadTouches, pathBetween, planGuide, planClickPath, planRailPath, railPathBetween, planLinkPath, roadPathSteps, pathRoute, hub, linkedToHub, problemOf, ready, TEXT, SHORT };
+  return { shortest, crewSlots, crewList, crewCount, crewArrived, isCrew, crewEff, isForestTile, isWalkTile, walkRoute, isPathTile, neighborsOf, roadTouches, pathBetween, planGuide, planClickPath, planRailPath, railPathBetween, planLinkPath, roadPathSteps, pathRoute, hub, linkedToHub, problemOf, ready, TEXT, SHORT };
 })();

@@ -256,9 +256,14 @@ async function check(browser) {
   await page.waitForTimeout(400);
   assert(await page.evaluate(()=>{
     const g=TE.game;
-    g.quests.i=0;
+    // A regular player cannot skip a quest. Complete the actual research
+    // action instead, with the sale proceeds and fixture inventory.
+    g.quests.i=TE.QUESTS.findIndex(q=>q.goal.type==='tech' && q.goal.id==='carpentry');
+    const q=TE.QUESTS[g.quests.i];
     g.completeQuest();
-    return heard.at(-1)==='quest' && g.quests.done.includes(TE.QUESTS[0].id);
+    if (g.quests.done.includes(q.id) || heard.at(-1)==='quest') return false;
+    g.actions.buyTech('carpentry');
+    return heard.at(-1)==='quest' && g.state.techs.carpentry && g.quests.done.includes(q.id);
   }));
   console.log('Trade accounting, unsuccessful sale, quest feedback passed',sale);
   // Simulate contact frames with the live mixer and real map, without

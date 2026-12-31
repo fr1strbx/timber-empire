@@ -28,10 +28,10 @@ window.ASSET_DATA = {
   "rapids_1": "assets/effects/water/rapids_1.png?v=623d08bc284e",
   "rapids_2": "assets/effects/water/rapids_2.png?v=bdbc6790126f",
   "bridge_wood": "assets/terrain/bridge_wood.png?v=5c1fd9ae4fa2",
-  "water_mill": "assets/buildings/water_mill.png?v=0b6d2b86bfdc",
-  "stone_market": "assets/buildings/stone_market.png?v=4d0ad2b4c107",
+  "water_mill": "assets/buildings/water_mill.png?v=70a0ad7255f2",
+  "stone_market": "assets/buildings/stone_market.png?v=118f9dbc3fb1",
   "house_workers": "assets/buildings/house_workers.png?v=4e508cd5395a",
-  "carpenter": "assets/buildings/carpenter.png?v=ce120a8a35ba",
+  "carpenter": "assets/buildings/carpenter.png?v=8a1feaf4dec9",
   "storage": "assets/buildings/storage.png?v=c52773ca5600",
   "loading": "assets/buildings/loading.png?v=b7b6cb457b02",
   "nursery": "assets/buildings/nursery.png?v=67fb85829f70",
@@ -42,14 +42,14 @@ window.ASSET_DATA = {
   "logs_pile": "assets/buildings/props/logs_pile.png?v=628dfb8cd1e9",
   "planks_pile": "assets/buildings/props/planks_pile.png?v=5167e139fc69",
   "storage_lvl1": "assets/buildings/storage_lvl1.png?v=c52773ca5600",
-  "storage_lvl2": "assets/buildings/storage_lvl2.png?v=15457c9a6131",
-  "storage_lvl3": "assets/buildings/storage_lvl3.png?v=ec9255ab9167",
-  "carpenter_lvl1": "assets/buildings/carpenter_lvl1.png?v=ce120a8a35ba",
-  "carpenter_lvl2": "assets/buildings/carpenter_lvl2.png?v=866d37cdfa82",
+  "storage_lvl2": "assets/buildings/storage_lvl2.png?v=9b78cf075600",
+  "storage_lvl3": "assets/buildings/storage_lvl3.png?v=8ed6db7e4d86",
+  "carpenter_lvl1": "assets/buildings/carpenter_lvl1.png?v=8a1feaf4dec9",
+  "carpenter_lvl2": "assets/buildings/carpenter_lvl2.png?v=6cf8f9335734",
   "carpenter_lvl3": "assets/buildings/carpenter_lvl3.png?v=89ded13009d4",
   "loading_lvl1": "assets/buildings/loading_lvl1.png?v=b7b6cb457b02",
   "loading_lvl2": "assets/buildings/loading_lvl2.png?v=653489c113a1",
-  "loading_lvl3": "assets/buildings/loading_lvl3.png?v=03060eb8ecfb",
+  "loading_lvl3": "assets/buildings/loading_lvl3.png?v=2fdce45d4fe4",
   "nursery_lvl1": "assets/buildings/nursery_lvl1.png?v=67fb85829f70",
   "nursery_lvl2": "assets/buildings/nursery_lvl2.png?v=74f79bdd1bfa",
   "nursery_lvl3": "assets/buildings/nursery_lvl3.png?v=c52dd58d8c90",
@@ -69,38 +69,38 @@ window.ASSET_DATA = {
   "woodcutter_13": "assets/characters/legacy/woodcutter_13.png?v=180ac8d5e4d7",
   "woodcutter_14": "assets/characters/legacy/woodcutter_14.png?v=ba3cc3885efc",
   "woodcutter_15": "assets/characters/legacy/woodcutter_15.png?v=a4f8efc5700f",
-  "road_dirt_00": "assets/terrain/roads/road_dirt_00.png?v=746149ad7d5c",
-  "road_dirt_01": "assets/terrain/roads/road_dirt_01.png?v=24672e423d16",
-  "road_dirt_02": "assets/terrain/roads/road_dirt_02.png?v=18482bc938ed",
-  "road_dirt_03": "assets/terrain/roads/road_dirt_03.png?v=72e175e526ca",
-  "road_dirt_04": "assets/terrain/roads/road_dirt_04.png?v=e3ed961aa5dc",
-  "road_dirt_05": "assets/terrain/roads/road_dirt_05.png?v=32d0f514cd37",
-  "road_dirt_06": "assets/terrain/roads/road_dirt_06.png?v=962eab0d8012",
-  "road_dirt_07": "assets/terrain/roads/road_dirt_07.png?v=7c8f5bd77991",
-  "road_dirt_08": "assets/terrain/roads/road_dirt_08.png?v=c1da5d64935a",
-  "road_dirt_09": "assets/terrain/roads/road_dirt_09.png?v=63db80174093",
-  "road_dirt_10": "assets/terrain/roads/road_dirt_10.png?v=6cfcc52ceac0",
-  "road_dirt_11": "assets/terrain/roads/road_dirt_11.png?v=017b86215a21",
-  "road_dirt_12": "assets/terrain/roads/road_dirt_12.png?v=dacddbd32257",
-  "road_dirt_13": "assets/terrain/roads/road_dirt_13.png?v=d2224e39b12f",
-  "road_dirt_14": "assets/terrain/roads/road_dirt_14.png?v=59675e62a713",
-  "road_dirt_15": "assets/terrain/roads/road_dirt_15.png?v=50daed2f184b",
-  "road_stone_00": "assets/terrain/roads/road_stone_00.png?v=ed5eefc9e322",
-  "road_stone_01": "assets/terrain/roads/road_stone_01.png?v=894801b20fff",
-  "road_stone_02": "assets/terrain/roads/road_stone_02.png?v=6588e6ca47a3",
-  "road_stone_03": "assets/terrain/roads/road_stone_03.png?v=e768a99f74c3",
-  "road_stone_04": "assets/terrain/roads/road_stone_04.png?v=f0e98d5bbecd",
-  "road_stone_05": "assets/terrain/roads/road_stone_05.png?v=1ea1a5a7d6c0",
-  "road_stone_06": "assets/terrain/roads/road_stone_06.png?v=d0366b70d5e3",
-  "road_stone_07": "assets/terrain/roads/road_stone_07.png?v=fd471e0c90ed",
-  "road_stone_08": "assets/terrain/roads/road_stone_08.png?v=26223388780a",
-  "road_stone_09": "assets/terrain/roads/road_stone_09.png?v=6ef11f056b87",
-  "road_stone_10": "assets/terrain/roads/road_stone_10.png?v=c27a160886af",
-  "road_stone_11": "assets/terrain/roads/road_stone_11.png?v=9afa2bf5d52f",
-  "road_stone_12": "assets/terrain/roads/road_stone_12.png?v=150ba5dcf3a8",
-  "road_stone_13": "assets/terrain/roads/road_stone_13.png?v=f79ded96d889",
-  "road_stone_14": "assets/terrain/roads/road_stone_14.png?v=782f3036dfc1",
-  "road_stone_15": "assets/terrain/roads/road_stone_15.png?v=017ee63129d4",
+  "road_dirt_00": "assets/terrain/roads/road_dirt_00.png?v=306f30cfd14e",
+  "road_dirt_01": "assets/terrain/roads/road_dirt_01.png?v=29329e299553",
+  "road_dirt_02": "assets/terrain/roads/road_dirt_02.png?v=4d0e64752042",
+  "road_dirt_03": "assets/terrain/roads/road_dirt_03.png?v=de8e090d25d8",
+  "road_dirt_04": "assets/terrain/roads/road_dirt_04.png?v=fbbad15d77f6",
+  "road_dirt_05": "assets/terrain/roads/road_dirt_05.png?v=cef021d62cd9",
+  "road_dirt_06": "assets/terrain/roads/road_dirt_06.png?v=fac415c174e0",
+  "road_dirt_07": "assets/terrain/roads/road_dirt_07.png?v=fc17027d3693",
+  "road_dirt_08": "assets/terrain/roads/road_dirt_08.png?v=c8140d91050a",
+  "road_dirt_09": "assets/terrain/roads/road_dirt_09.png?v=c98386a498a2",
+  "road_dirt_10": "assets/terrain/roads/road_dirt_10.png?v=de72279f1289",
+  "road_dirt_11": "assets/terrain/roads/road_dirt_11.png?v=455a602dab45",
+  "road_dirt_12": "assets/terrain/roads/road_dirt_12.png?v=1c8b1e67852e",
+  "road_dirt_13": "assets/terrain/roads/road_dirt_13.png?v=72dc18e4064f",
+  "road_dirt_14": "assets/terrain/roads/road_dirt_14.png?v=1b55dbd63fdf",
+  "road_dirt_15": "assets/terrain/roads/road_dirt_15.png?v=81d15edc0047",
+  "road_stone_00": "assets/terrain/roads/road_stone_00.png?v=e529fc09cce6",
+  "road_stone_01": "assets/terrain/roads/road_stone_01.png?v=afef71dc0b68",
+  "road_stone_02": "assets/terrain/roads/road_stone_02.png?v=ad2871af6070",
+  "road_stone_03": "assets/terrain/roads/road_stone_03.png?v=0910a8d024a4",
+  "road_stone_04": "assets/terrain/roads/road_stone_04.png?v=922a610d8587",
+  "road_stone_05": "assets/terrain/roads/road_stone_05.png?v=0036ab92769a",
+  "road_stone_06": "assets/terrain/roads/road_stone_06.png?v=37edba4e6913",
+  "road_stone_07": "assets/terrain/roads/road_stone_07.png?v=a25267c612df",
+  "road_stone_08": "assets/terrain/roads/road_stone_08.png?v=f6e6f784dcaa",
+  "road_stone_09": "assets/terrain/roads/road_stone_09.png?v=61837d0a6c18",
+  "road_stone_10": "assets/terrain/roads/road_stone_10.png?v=f1149377d835",
+  "road_stone_11": "assets/terrain/roads/road_stone_11.png?v=3ff9fb863447",
+  "road_stone_12": "assets/terrain/roads/road_stone_12.png?v=1c4b63ee52b0",
+  "road_stone_13": "assets/terrain/roads/road_stone_13.png?v=6688764e3a12",
+  "road_stone_14": "assets/terrain/roads/road_stone_14.png?v=421c864ca717",
+  "road_stone_15": "assets/terrain/roads/road_stone_15.png?v=4af99100b747",
   "grass2_00": "assets/terrain/grass/grass2_00.png?v=178b38d46e8a",
   "grass2_01": "assets/terrain/grass/grass2_01.png?v=6122d2dc00c7",
   "grass2_02": "assets/terrain/grass/grass2_02.png?v=bf89276e86ce",
@@ -117,26 +117,26 @@ window.ASSET_DATA = {
   "grass2_13": "assets/terrain/grass/grass2_13.png?v=f4e96b3aae0a",
   "grass2_14": "assets/terrain/grass/grass2_14.png?v=e5b9c1ccdedc",
   "grass2_15": "assets/terrain/grass/grass2_15.png?v=e7f007911585",
-  "house_forester_v2": "assets/buildings/house_forester_v2.png?v=89eb4e5d80b0",
-  "house_forester_v2_shadow": "assets/buildings/shadows/house_forester_v2_shadow.png?v=ee88e740e0d8",
-  "house_workers_v2": "assets/buildings/house_workers_v2.png?v=981af5710198",
-  "house_workers_v2_shadow": "assets/buildings/shadows/house_workers_v2_shadow.png?v=13b018276479",
-  "carpenter_lvl1_shadow": "assets/buildings/shadows/carpenter_lvl1_shadow.png?v=5830ef258ae1",
-  "carpenter_lvl2_shadow": "assets/buildings/shadows/carpenter_lvl2_shadow.png?v=8fc03046355f",
+  "house_forester_v2": "assets/buildings/house_forester_v2.png?v=e7ba0412ae74",
+  "house_forester_v2_shadow": "assets/buildings/shadows/house_forester_v2_shadow.png?v=916cf6e02b40",
+  "house_workers_v2": "assets/buildings/house_workers_v2.png?v=f318ca274439",
+  "house_workers_v2_shadow": "assets/buildings/shadows/house_workers_v2_shadow.png?v=f75020c1ae20",
+  "carpenter_lvl1_shadow": "assets/buildings/shadows/carpenter_lvl1_shadow.png?v=837083d77b13",
+  "carpenter_lvl2_shadow": "assets/buildings/shadows/carpenter_lvl2_shadow.png?v=db9752def5dc",
   "carpenter_lvl3_shadow": "assets/buildings/shadows/carpenter_lvl3_shadow.png?v=89db312b2287",
   "house_forester_shadow": "assets/buildings/shadows/house_forester_shadow.png?v=17e8f2eb32e3",
   "house_workers_shadow": "assets/buildings/shadows/house_workers_shadow.png?v=95856aad978a",
   "loading_lvl1_shadow": "assets/buildings/shadows/loading_lvl1_shadow.png?v=1e0107aa2990",
   "loading_lvl2_shadow": "assets/buildings/shadows/loading_lvl2_shadow.png?v=5e4f9ea0045a",
-  "loading_lvl3_shadow": "assets/buildings/shadows/loading_lvl3_shadow.png?v=9363db24d48f",
+  "loading_lvl3_shadow": "assets/buildings/shadows/loading_lvl3_shadow.png?v=84487497c0d8",
   "nursery_lvl1_shadow": "assets/buildings/shadows/nursery_lvl1_shadow.png?v=6349f54ee1db",
   "nursery_lvl2_shadow": "assets/buildings/shadows/nursery_lvl2_shadow.png?v=b1bab1334502",
   "nursery_lvl3_shadow": "assets/buildings/shadows/nursery_lvl3_shadow.png?v=2a842ec7c95a",
-  "stone_market_shadow": "assets/buildings/shadows/stone_market_shadow.png?v=1ce6e4fe5db4",
-  "storage_lvl1_shadow": "assets/buildings/shadows/storage_lvl1_shadow.png?v=80af62f52455",
-  "storage_lvl2_shadow": "assets/buildings/shadows/storage_lvl2_shadow.png?v=651614379444",
-  "storage_lvl3_shadow": "assets/buildings/shadows/storage_lvl3_shadow.png?v=58aca066a4e8",
-  "water_mill_shadow": "assets/buildings/shadows/water_mill_shadow.png?v=092b60fd69e4",
+  "stone_market_shadow": "assets/buildings/shadows/stone_market_shadow.png?v=37fe0944dba1",
+  "storage_lvl1_shadow": "assets/buildings/shadows/storage_lvl1_shadow.png?v=d71f76a11b6f",
+  "storage_lvl2_shadow": "assets/buildings/shadows/storage_lvl2_shadow.png?v=452009ee5348",
+  "storage_lvl3_shadow": "assets/buildings/shadows/storage_lvl3_shadow.png?v=452009ee5348",
+  "water_mill_shadow": "assets/buildings/shadows/water_mill_shadow.png?v=03f4ec356b3a",
   "worker2_carry_back_0": "assets/characters/carry/worker2_carry_back_0.png?v=4ecc83f5d111",
   "worker2_carry_back_1": "assets/characters/carry/worker2_carry_back_1.png?v=fd1468c09336",
   "worker2_carry_back_2": "assets/characters/carry/worker2_carry_back_2.png?v=5c40a8da693a",
@@ -195,22 +195,22 @@ window.ASSET_DATA = {
   "worker2_walk_sw_3": "assets/characters/walk/worker2_walk_sw_3.png?v=4e3b0089fcb6",
   "worker2_walk_sw_4": "assets/characters/walk/worker2_walk_sw_4.png?v=b3c305028e43",
   "worker2_walk_sw_5": "assets/characters/walk/worker2_walk_sw_5.png?v=d11e11e4beb8",
-  "steam_mill": "assets/buildings/steam_mill.png?v=00b1bc7c2c3b",
-  "steam_mill_shadow": "assets/buildings/shadows/steam_mill_shadow.png?v=e2bf17c07f77",
-  "storage_lvl4": "assets/buildings/storage_lvl4.png?v=eaa0ce69d1e2",
-  "storage_lvl4_shadow": "assets/buildings/shadows/storage_lvl4_shadow.png?v=9c19021c1379",
+  "steam_mill": "assets/buildings/steam_mill.png?v=9b6499b2c33f",
+  "steam_mill_shadow": "assets/buildings/shadows/steam_mill_shadow.png?v=52d19a0ea9a3",
+  "storage_lvl4": "assets/buildings/storage_lvl4.png?v=25ff4a3e27c6",
+  "storage_lvl4_shadow": "assets/buildings/shadows/storage_lvl4_shadow.png?v=6f609536fc3c",
   "stone_market_lvl2": "assets/buildings/stone_market_lvl2.png?v=1b41ca3585d6",
   "stone_market_lvl2_shadow": "assets/buildings/shadows/stone_market_lvl2_shadow.png?v=225be374e2b9",
-  "house_forester_lvl2": "assets/buildings/house_forester_lvl2.png?v=e6c4de592d04",
-  "house_forester_lvl2_shadow": "assets/buildings/shadows/house_forester_lvl2_shadow.png?v=46f282ddc1cc",
-  "tenement": "assets/buildings/tenement.png?v=082e1d7f3ed3",
-  "tenement_shadow": "assets/buildings/shadows/tenement_shadow.png?v=057c278b5ac3",
-  "boiler": "assets/buildings/boiler.png?v=9a88108bb155",
-  "boiler_shadow": "assets/buildings/shadows/boiler_shadow.png?v=e388dbd8ca30",
-  "steam_nursery": "assets/buildings/steam_nursery.png?v=2ee3042bf7bf",
-  "steam_nursery_shadow": "assets/buildings/shadows/steam_nursery_shadow.png?v=f6da672053af",
-  "pulp_mill": "assets/buildings/pulp_mill.png?v=55686e7b0828",
-  "pulp_mill_shadow": "assets/buildings/shadows/pulp_mill_shadow.png?v=f3a9e6d77b5b",
+  "house_forester_lvl2": "assets/buildings/house_forester_lvl2.png?v=ce49a883e42f",
+  "house_forester_lvl2_shadow": "assets/buildings/shadows/house_forester_lvl2_shadow.png?v=9ea227758e53",
+  "tenement": "assets/buildings/tenement.png?v=88628b63770c",
+  "tenement_shadow": "assets/buildings/shadows/tenement_shadow.png?v=c2f1c7eff583",
+  "boiler": "assets/buildings/boiler.png?v=13242921a8f7",
+  "boiler_shadow": "assets/buildings/shadows/boiler_shadow.png?v=dc81bbe46d95",
+  "steam_nursery": "assets/buildings/steam_nursery.png?v=2d93065c15ad",
+  "steam_nursery_shadow": "assets/buildings/shadows/steam_nursery_shadow.png?v=e4c98649076f",
+  "pulp_mill": "assets/buildings/pulp_mill.png?v=3626858b0ad4",
+  "pulp_mill_shadow": "assets/buildings/shadows/pulp_mill_shadow.png?v=7602888217e8",
   "rail_station": "assets/buildings/rail_station.png?v=ef644b07fd36",
   "rail_station_shadow": "assets/buildings/shadows/rail_station_shadow.png?v=63e63997c894",
   "repair_depot": "assets/buildings/repair_depot.png?v=7b0ef41ffbd0",
@@ -225,7 +225,8 @@ window.ASSET_DATA = {
   "river_wakes": "assets/effects/water/river_wakes.png?v=082fecd57026",
   "cloud_banks": "assets/effects/cloud_banks.png?v=b04883e246d7",
   "crossing_deck": "assets/terrain/crossing_deck.png?v=301b8a5764d2",
-  "crossing_rail": "assets/terrain/crossing_rail.png?v=d17a2629a241"
+  "crossing_rail": "assets/terrain/crossing_rail.png?v=d17a2629a241",
+  "road_corners": "assets/terrain/roads/road_corners.png?v=3830e26d42b8"
 };
 window.GRASS_ANCHORS={"grass_00": {"x0": 6, "x1": 249, "y": 72.0, "bottom": 161, "w": 256, "h": 168}, "grass_01": {"x0": 6, "x1": 249, "y": 86.0, "bottom": 175, "w": 256, "h": 182}, "grass_02": {"x0": 6, "x1": 249, "y": 72.5, "bottom": 161, "w": 256, "h": 168}, "grass_03": {"x0": 6, "x1": 249, "y": 71.5, "bottom": 141, "w": 256, "h": 148}, "grass_04": {"x0": 6, "x1": 249, "y": 83.0, "bottom": 175, "w": 256, "h": 182}, "grass_05": {"x0": 6, "x1": 249, "y": 83.5, "bottom": 166, "w": 256, "h": 173}, "grass_06": {"x0": 6, "x1": 250, "y": 90.0, "bottom": 151, "w": 256, "h": 158}, "grass_07": {"x0": 6, "x1": 249, "y": 80.5, "bottom": 163, "w": 256, "h": 170}, "grass_08": {"x0": 6, "x1": 249, "y": 83.5, "bottom": 173, "w": 256, "h": 180}, "grass_09": {"x0": 6, "x1": 249, "y": 70.0, "bottom": 164, "w": 256, "h": 171}, "grass_10": {"x0": 6, "x1": 249, "y": 97.5, "bottom": 185, "w": 256, "h": 192}, "grass_11": {"x0": 6, "x1": 249, "y": 75.5, "bottom": 163, "w": 256, "h": 170}, "grass_12": {"x0": 6, "x1": 249, "y": 83.0, "bottom": 185, "w": 256, "h": 192}, "grass_13": {"x0": 6, "x1": 249, "y": 82.0, "bottom": 171, "w": 256, "h": 178}, "grass_14": {"x0": 6, "x1": 249, "y": 57.0, "bottom": 184, "w": 256, "h": 191}, "grass_15": {"x0": 6, "x1": 249, "y": 80.5, "bottom": 164, "w": 256, "h": 171}};
 window.ART_REGISTRATION = {
@@ -234,36 +235,60 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.505952,
-    "ay": 0.944444,
-    "scale": 1.162604
+    "ax": 0.50014391,
+    "ay": 0.99207356,
+    "scale": 1.06640625,
+    "step": {
+      "edge": "y",
+      "at": [
+        1.111,
+        1.974
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "house_workers_v2": {
     "plan": [
       2,
       3
     ],
-    "ax": 0.428693,
-    "ay": 0.991935,
-    "scale": 1.107949
+    "ax": 0.41614223,
+    "ay": 0.98668722,
+    "scale": 1.08125,
+    "step": {
+      "edge": "x",
+      "at": [
+        1.985,
+        1.454
+      ],
+      "halfWidth": 0.234
+    }
   },
   "steam_mill": {
     "plan": [
       3,
       3
     ],
-    "ax": 0.393985,
-    "ay": 1.011278,
-    "scale": 1.027231,
+    "ax": 0.51001658,
+    "ay": 1.05670531,
+    "scale": 0.92447917,
     "fx": [
-      0.669579,
-      0.308268
+      0.82569,
+      0.085357
     ],
     "pile": [
-      0.506111,
-      0.857492
+      0.425825,
+      0.841121
     ],
-    "pileWidth": 18
+    "pileWidth": 18,
+    "step": {
+      "edge": "y",
+      "at": [
+        1.319,
+        2.974
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "tree_oak": {
     "ax": 0.5099,
@@ -322,45 +347,69 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.485201,
-    "ay": 0.934989,
-    "scale": 1.083845
+    "ax": 0.48652773,
+    "ay": 0.95396822,
+    "scale": 1.05859375,
+    "step": {
+      "edge": "y",
+      "at": [
+        1,
+        1.976
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "storage_lvl3": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.421233,
-    "ay": 0.957192,
-    "scale": 0.955117
+    "ax": 0.48652773,
+    "ay": 0.95396822,
+    "scale": 1.05859375,
+    "step": {
+      "edge": "y",
+      "at": [
+        1,
+        1.976
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "storage_lvl4": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.452643,
-    "ay": 0.998348,
-    "scale": 0.981379
+    "ax": 0.48652773,
+    "ay": 0.97508931,
+    "scale": 1.05859375,
+    "step": {
+      "edge": "y",
+      "at": [
+        1,
+        1.976
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "carpenter_lvl1": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.471119,
-    "ay": 1.135739,
-    "scale": 1.226946
+    "ax": 0.50253529,
+    "ay": 0.88569914,
+    "scale": 1.1171875
   },
   "carpenter_lvl2": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.578005,
-    "ay": 0.928389,
-    "scale": 0.915848
+    "ax": 0.50576,
+    "ay": 0.99471773,
+    "scale": 0.78125
   },
   "carpenter_lvl3": {
     "plan": [
@@ -403,18 +452,19 @@ window.ART_REGISTRATION = {
       2,
       3
     ],
-    "ax": 0.352539,
-    "ay": 0.969238,
-    "scale": 0.952493,
+    "ax": 0.36726263,
+    "ay": 0.9824719,
+    "scale": 0.953125,
     "fx": [
-      0.236157,
-      0.803797
+      0.212613,
+      0.822677
     ],
     "pile": [
-      0.426878,
-      0.756305
+      0.750843,
+      0.544989
     ],
-    "pileWidth": 22
+    "pileWidth": 22,
+    "baked": "planks_pile"
   },
   "loading_lvl1": {
     "plan": [
@@ -447,28 +497,44 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.47669,
-    "ay": 0.949301,
-    "scale": 0.991272,
+    "ax": 0.49358812,
+    "ay": 0.97795931,
+    "scale": 1.0546875,
     "pile": [
-      0.545469,
-      0.724365
+      0.52464,
+      0.778958
     ],
-    "pileWidth": 22
+    "pileWidth": 22,
+    "step": {
+      "edge": "y",
+      "at": [
+        1.418,
+        1.971
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "stone_market": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.429769,
-    "ay": 0.955975,
-    "scale": 1.03788,
+    "ax": 0.48117036,
+    "ay": 0.99633933,
+    "scale": 1.03515625,
     "pile": [
-      0.642621,
-      0.731196
+      0.705533,
+      0.694193
     ],
-    "pileWidth": 40
+    "pileWidth": 40,
+    "step": {
+      "edge": "y",
+      "at": [
+        0.984,
+        1.98
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "stone_market_lvl2": {
     "plan": [
@@ -489,57 +555,97 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.453445,
-    "ay": 0.99581,
-    "scale": 1.170999
+    "ax": 0.49025282,
+    "ay": 0.99111037,
+    "scale": 1.15625,
+    "step": {
+      "edge": "y",
+      "at": [
+        1.2,
+        1.98
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "tenement": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.430759,
-    "ay": 1.041229,
-    "scale": 1.036847
+    "ax": 0.48301656,
+    "ay": 1.01711128,
+    "scale": 1.18359375,
+    "step": {
+      "edge": "y",
+      "at": [
+        1,
+        1.8
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "boiler": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.467842,
-    "ay": 0.987033,
-    "scale": 1.069876,
+    "ax": 0.53162153,
+    "ay": 0.97795593,
+    "scale": 1.078125,
     "fx": [
-      0.648722,
-      0.114674
-    ]
+      0.804549,
+      0.103429
+    ],
+    "step": {
+      "edge": "y",
+      "at": [
+        0.718,
+        1.973
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "steam_nursery": {
     "plan": [
       2,
       2
     ],
-    "ax": 0.471533,
-    "ay": 1.057423,
-    "scale": 1.53074,
+    "ax": 0.50500411,
+    "ay": 0.95075077,
+    "scale": 0.94921875,
     "fx": [
-      0.642193,
-      0.185711
-    ]
+      0.724658,
+      0.170834
+    ],
+    "step": {
+      "edge": "y",
+      "at": [
+        0.933,
+        1.985
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "pulp_mill": {
     "plan": [
       3,
       3
     ],
-    "ax": 0.432343,
-    "ay": 0.95132,
-    "scale": 0.949016,
+    "ax": 0.49297328,
+    "ay": 1.04151396,
+    "scale": 0.88802083,
     "fx": [
-      0.725138,
-      0.163814
-    ]
+      0.801712,
+      0.226754
+    ],
+    "step": {
+      "edge": "y",
+      "at": [
+        1.953,
+        2.856
+      ],
+      "halfWidth": 0.1875
+    }
   },
   "rail_station": {
     "plan": [
@@ -597,9 +703,9 @@ window.ART_REGISTRATION = {
       2,
       2
     ],
-    "ax": 0.471119,
-    "ay": 1.135739,
-    "scale": 1.226946,
+    "ax": 0.50253529,
+    "ay": 0.88569914,
+    "scale": 1.1171875,
     "shadow": "carpenter_lvl1_shadow"
   },
   "nursery": {
