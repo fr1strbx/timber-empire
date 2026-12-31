@@ -241,7 +241,7 @@ async function exercise(){
   assert.equal((await snapshot(uid)).state.coins,last.state.coins);
   console.log('Rollback, legacy browser reopen and save OK');
 }
-const sites={}, errors=[];
+const sites={}, errors=[],offlineTest=new WeakSet();
 function fail(message) {
   // Paths and error classes only. Never log request headers or response bodies.
   console.error('Browser check:',message);
@@ -257,8 +257,7 @@ async function ready(p){
 async function persist(p){
   assert(await p.evaluate(()=>TE.Cloud.saveNow()));
 }
-async function enter(mode,expected=mode==='legacy'?'rest':'v8',existing){
-  const ctx=existing||await browser.newContext({viewport:{width:1024,height:720},serviceWorkers:'block'});
+async function serve(mode){
   if(!sites[mode]){
     const cloud=(mode==='legacy'?execFileSync('git',['show','9470545cc04803dabd28f6cd012c779e70d6708e:js/cloud.js'],{cwd:root,encoding:'utf8'}):read('js/cloud.js'))
       .replace(/const SB_URL = [^;]+;/,"const SB_URL = '"+url+"';").replace(/const SB_KEY = [^;]+;/,"const SB_KEY = 'local';");
@@ -280,7 +279,11 @@ async function enter(mode,expected=mode==='legacy'?'rest':'v8',existing){
     });
     await new Promise(r=>server.listen(0,host,r));sites[mode]=server;
   }
-  const site='http://'+host+':'+sites[mode].address().port+'/timber-empire/';
+  return 'http://'+host+':'+sites[mode].address().port+'/timber-empire/';
+}
+async function enter(mode,expected=mode==='legacy'?'rest':'v8',existing){
+  const ctx=existing||await browser.newContext({viewport:{width:1024,height:720},serviceWorkers:'block'});
+  const site=await serve(mode);
   const p=await ctx.newPage();
 
   p.on('pageerror',e=>fail(e.name+" "+(e.stack?.match(/\/timber-empire\/[^: ]+:\d+/)?.[0]||"")));
@@ -289,6 +292,14 @@ async function enter(mode,expected=mode==='legacy'?'rest':'v8',existing){
       fail('HTTP '+r.status()+' '+new URL(r.url()).pathname);
   });
   p.on('requestfailed',r=>{
+    // One profile is deliberately disconnected while its timers still run.
+    // The browser can fail an in-flight heartbeat before dispatching offline.
+    if(offlineTest.has(p) && r.url()===url+'/rest/v1/rpc/te8_session' &&
+      r.failure().errorText==='net::ERR_INTERNET_DISCONNECTED' &&
+      ['heartbeat','save'].includes(r.postDataJSON()?.p_op)){
+      console.log('Observed interrupted game request during deliberate network cut');
+      return;
+    }
     if(r.url().startsWith(url+'/') && r.failure().errorText!=='net::ERR_ABORTED')
       fail('Network '+new URL(r.url()).pathname+' '+r.failure().errorText);
   });
@@ -330,10 +341,12 @@ async function clients(uid,saved){
   const c=await takeover(b,b.context());
   await a.context().close();await b.close();
   const before=await epoch();
+  offlineTest.add(c);
   await c.context().setOffline(true);
   await c.waitForSelector('#sessionPanel');
   const frozen=await c.evaluate(()=>TE.game.simClock());
   await wait(1400);assert.equal(await c.evaluate(()=>TE.game.simClock()),frozen);
+  offlineTest.delete(c);
   await c.context().setOffline(false);await ready(c);assert.equal(await epoch(),before);
   await c.evaluate(()=>{
     const s=JSON.parse(localStorage.te_auth_session);s.expires_at=1;
@@ -343,9 +356,15 @@ async function clients(uid,saved){
   await c.reload();await rotated;await ready(c);await compare(c);
   assert.equal(await epoch(),before+1);
   const ctx=c.context();
+  measure={events:[]};
   await persist(c);
   await c.close();
-  await until(async()=>+((await since()).ms)>=90000);
+  try {
+    await until(async()=>+((await since()).ms)>=90000);
+  } finally {
+    console.log('Reloaded tab, observed RPCs before shutdown',measure.events.map(e=>e.op).join(','));
+    measure=null;
+  }
   const closed=await snapshot(uid);await wait(1600);
   assert.deepEqual(await snapshot(uid),closed);
   await ctx.close();
@@ -496,6 +515,177 @@ async function background(uid,epoch){
     await wait(2800);assert.deepEqual(await snapshot(uid),stable);
   }finally{await b.close();}
 }
+// Only run --tabs under xvfb-run on a private display. Native Chromium tab
+// controls matter here: page.newPage() does not clone tab navigation state.
+async function nativeTabs(){
+  const driver=require('puppeteer-core');
+  const signup=await call('/auth/v1/signup',null,{email:uidMail,password:pw});
+  assert.equal(signup.status,200);
+  const uid=signup.body.user.id;
+  await q(install);
+  await q('insert into te_v8.leases(user_id) values($1)',[uid]);
+  const epoch=async()=> (await one('select epoch::int from te_v8.leases where user_id=$1',[uid])).epoch;
+  const gameURL=await serve('v8');
+  const x=(...args)=>execFileSync('xdotool',args).toString().trim();
+  const b=await driver.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:false,
+    defaultViewport:null,ignoreDefaultArgs:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],
+    args:['--window-position=0,0','--window-size=1300,820','--lang=en-US','--disable-gpu','--no-first-run','--disable-background-networking']});
+  try{
+    const wid=x('search','--onlyvisible','--class','chromium').split('\n')[0];
+    x('windowfocus',wid);
+    const focus=async p=>{
+      await p.bringToFront();
+      await until(()=>p.evaluate(()=>!document.hidden && document.hasFocus()));
+    };
+    const key=k=>x('key','--clearmodifiers',k);
+    const first=(await b.pages())[0];
+    const observe=p=>p.on('pageerror',e=>fail('native tab '+e.name));
+    const open=async(duplicate=false)=>{
+      const pages=await b.pages();
+      if(duplicate){
+        // The active game is the first tab. English Chromium menu, Duplicate.
+        x('mousemove','--window',wid,'125','18','click','3');await wait(350);key('d');
+      }else{
+        key('ctrl+t');await wait(400);key('ctrl+l');
+        x('type','--delay','3',gameURL);key('Return');
+      }
+      let page;
+      await until(async()=>!!(page=(await b.pages()).find(t=>!pages.includes(t)&&t.url()===gameURL)));
+      observe(page);return page;
+    };
+    const blocked=async p=>{
+      await until(()=>p.evaluate(()=>document.querySelector('#sessionText')?.textContent==='Вы вошли под другой сессией'));
+      const state=()=>p.evaluate(()=>{
+        const g=TE.game;
+        return [g?.simClock(),g?.state.coins,g?.state.logs,g?.simStats.backend];
+      });
+      const prev=await state();
+      assert(!prev[3] || prev[3]==='stopped');
+      assert(await p.evaluate(async()=>!TE.Cloud.active() && !(await TE.Cloud.saveNow()) &&
+        !!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('#sessionPanel') &&
+        !document.querySelector('#sessionPanel button,#sessionPanel input,#sessionPanel a')));
+      await wait(450);
+      assert.deepEqual(await state(),prev);
+    };
+    const reload=async (p,shortcut='F5')=>{
+      await focus(p);
+      const nav=p.waitForNavigation({waitUntil:'domcontentloaded',timeout:9000});
+      key(shortcut);await nav;
+      assert.equal(await p.evaluate(()=>performance.getEntriesByType('navigation')[0].type),'reload');
+    };
+    observe(first);await first.goto(gameURL);
+    await first.waitForSelector('#authLogin',{visible:true});
+    await first.type('#authLogin',uidMail);await first.type('#authPass',pw);await first.click('#authSubmit');
+    await ready(first);
+    await first.click('#tvSkip');
+    await first.evaluate(async()=>{
+      const g=TE.game,m=g.map,f=g.fog;
+      g.quests.i=18;
+      Object.assign(g.state,{storageCap:250,coins:500,logs:200,storageLevel:2,beams:50,planks:50});
+      f.reveal([[6,3],[6,4],[8,3]]);
+      for(let x=26;x<=33;x++)TE.placeBuilding(m,'road',x,14);
+      TE.placeBuilding(m,'storage',26,15);TE.placeBuilding(m,'loading',29,15);
+      f.recompute();g.renderUI();
+      // This marker is unrelated to authentication. A duplicate copies it.
+      sessionStorage.duplicateProbe='fixture';
+    });
+    await persist(first);
+    const before=await epoch();
+    const second=await open();
+    await until(async()=>await epoch()>before);const t=Date.now();
+    await blocked(first);
+    console.log('Ctrl+T / Ctrl+L, first frozen and save refused, including 450 ms stability check',Date.now()-t,'ms');
+    await ready(second);
+    assert(await second.evaluate(()=>!sessionStorage.duplicateProbe && !!localStorage.te_auth_session));
+    await focus(first);key('Escape');await blocked(first);
+    const current=await epoch();
+    await reload(first);
+    await until(()=>first.evaluate(()=>!!document.querySelector('#sessionText') || !!window.TE?.game));
+    console.log('F5 old, database epoch before/after',current,await epoch());
+    assert.equal(await epoch(),current);
+    await blocked(first);
+    await reload(first,'ctrl+r');await blocked(first);
+    assert.equal(await epoch(),current);
+    await focus(second);await ready(second);
+    await first.close();assert.equal(await epoch(),current);
+    const economy=p=>p.evaluate(()=>[TE.game.state.logs,TE.game.state.coins]);
+    const production=async p=>{
+      await focus(p);await ready(p);
+      const start=await economy(p);
+      const z=await p.evaluate(()=>TE.game.zoom.target);
+      await p.click(z>=1.5?'#zoomOut':'#zoomIn');
+      assert.notEqual(await p.evaluate(()=>TE.game.zoom.target),z);
+      await until(async()=> (await economy(p))[1]>start[1],8000);
+      const end=await economy(p);
+      assert.equal((start[0]-end[0])*3,(end[1]-start[1])*2);
+      const ack=await one('select updated_at::text t from game_saves where user_id=$1',[uid]);
+      await p.click('#cloudStatus');
+      await until(async()=> (await one('select updated_at::text t from game_saves where user_id=$1',[uid])).t!==ack.t);
+      assert((await snapshot(uid)).state.coins>=end[1]);
+      console.log('Active tab: UI zoom + cloud save, logs/coins',start.join('/'),'to',end.join('/'));
+    };
+    await production(second);
+    const confirmed=await snapshot(uid);
+    await reload(second);await ready(second);
+    assert.equal(await epoch(),current+1);
+    assert((await economy(second))[1]>=confirmed.state.coins);
+    console.log('F5 active restored the producing settlement');
+    await second.setOfflineMode(true);
+    await until(()=>second.evaluate(()=>!TE.Cloud.active() && !!document.querySelector('#sessionPanel')));
+    const frozen=await economy(second);await wait(800);
+    assert.deepEqual(await economy(second),frozen);
+    await second.setOfflineMode(false);await ready(second);
+    assert.equal(await epoch(),current+1);
+    await second.evaluate(()=>{sessionStorage.duplicateProbe='fixture';});
+    await persist(second);
+    measure={events:[],hold:true};
+    await second.evaluate(()=>{window.inFlight=TE.Cloud.saveNow();});
+    await until(()=>measure.deliver);
+    const third=await open(true);
+    await until(async()=>await epoch()===current+2);
+    const dup=Date.now();
+    assert.equal(await measure.deliver(),'stale');measure=null;
+    await blocked(second);
+    assert.equal(await second.evaluate(()=>window.inFlight),false);
+    console.log('Duplicate: stale save rejected, previous tab frozen including 450 ms check',Date.now()-dup,'ms');
+    await ready(third);
+    assert(await third.evaluate(()=>sessionStorage.duplicateProbe==='fixture' && !!localStorage.te_auth_session));
+    console.log('Duplicate navigation type',await third.evaluate(()=>performance.getEntriesByType('navigation')[0].type));
+    await second.setOfflineMode(true);await focus(second);
+    await second.setOfflineMode(false);await blocked(second);
+    await reload(second);await blocked(second);
+    await production(third);
+    assert.equal(await epoch(),current+2);
+    await second.close();
+    // New owner without a same-profile broadcast. Force reload before the
+    // next periodic check, while this tab still thinks it is the owner.
+    await focus(third);await persist(third);
+    const other=await login();
+    await until(()=>third.evaluate(()=>TE.Cloud.active()));
+    const newer=(await claim(other)).body;
+    assert.equal(newer.epoch,current+3);
+    assert(await third.evaluate(()=>!document.querySelector('#sessionPanel')));
+    await reload(third);await blocked(third);
+    assert.equal(await epoch(),newer.epoch);
+    assert((await command(other,newer,1,newer.save_data)).ok);
+    assert((await command(other,newer,2,null,'close')).ok);
+    await reload(third);await blocked(third);
+    assert.equal(await epoch(),newer.epoch);
+    console.log('F5 before notification, repeated F5, offline/reconnect and old tab close preserved latest owner');
+    // Force two fresh entries before either can finish loading its map.
+    const pair=[await b.newPage(),await b.newPage()];
+    pair.forEach(observe);
+    await Promise.all(pair.map(p=>p.goto(gameURL,{waitUntil:'domcontentloaded'})));
+    await until(async()=>await epoch()===newer.epoch+2);
+    const flags=()=>Promise.all(pair.map(p=>p.evaluate(()=>!!document.querySelector('#sessionPanel'))));
+    await until(async()=> (await flags()).filter(Boolean).length===1);
+    const loser=(await flags()).indexOf(true),winner=pair[1-loser];
+    await production(winner);
+    await blocked(pair[loser]);await blocked(third);
+    assert.equal(await epoch(),newer.epoch+2);
+    console.log('Two overlapping entries: one producer, one frozen, prior session still frozen');
+  }finally{await b.close();}
+}
 function advisors(){
   const result=require('node:child_process').spawnSync('supabase',['db','advisors','--db-url','postgresql://postgres@127.0.0.1:54322/postgres?sslmode=disable','--type','security','--level','warn'],{
     cwd:require('node:os').tmpdir(),encoding:'utf8',env:{...process.env,PGPASSWORD:dbpass,SUPABASE_DB_PASSWORD:dbpass,SUPABASE_TELEMETRY_DISABLED:'1'}});
@@ -506,7 +696,9 @@ function advisors(){
 }
 (async()=>{
   try {
-    await boot();await exercise();assert.deepEqual(errors,[]);
+    await boot();
+    if(process.argv.includes('--tabs'))await nativeTabs();else await exercise();
+    assert.deepEqual(errors,[]);
   }finally{
     if(browser)await browser.close();
     if(gateway)gateway.close();

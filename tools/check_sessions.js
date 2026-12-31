@@ -40,6 +40,7 @@ async function db() {
 }
 const single = async (c,q,v) => (await c.query(q,v)).rows[0].answer;
 const claim = c => single(c,'select te8_claim() answer');
+const resume = (c,n) => single(c,'select te8_resume($1) answer',[n]);
 const op = (c,l,k,n=0,s=null) => single(c,'select te8_session($1,$2,$3,$4,$5) answer',[k,l.epoch,l.token,n,s]);
 const denied = promise => assert.rejects(promise, e => e.code==='42501');
 const save = coins => ({v:1,era:1,state:{coins,era:1,incomeMult:1},step:2,quests:{i:2},buildings:[],workers:[],tiles:[],fog:{owned:[]}});
@@ -76,6 +77,7 @@ async function test(owner) {
   const anon = await db();
   await anon.query('set role anon');
   await denied(claim(anon));
+  await denied(resume(anon,1));
   const a=await user(), b=await user(a.uid), x=await user(undefined,true);
   await denied(a.query('select * from te_v8.leases'));
   assert.deepEqual(await claim(a),{mode:'rest'});
@@ -140,6 +142,23 @@ async function test(owner) {
     assert.equal(r.filter(t=>t.ok).length,1);
     assert.equal(r[u.epoch<v.epoch?0:1].reason,'stale');
   }
+  // Reload and fresh login contend for the same account. Even if the
+  // reload got the lock first, the fresh login must finish as sole owner.
+  for(let i=0;i<12;i++){
+    const original=await claim(a);
+    assert.equal((await resume(b,original.epoch)).reason,'stale');
+    const tasks=[()=>resume(a,original.epoch),()=>claim(b)];
+    if(i%2)tasks.reverse();
+    const results=await Promise.all(tasks.map(run=>run()));
+    const [refresh,fresh]=i%2?results.reverse():results;
+    if(refresh.ok) {
+      assert.equal(refresh.epoch+1,fresh.epoch);
+      assert.equal((await op(a,refresh,'save',1,save(0))).reason,'stale');
+    }else assert.equal(refresh.reason,'stale');
+    assert.equal((await resume(a,original.epoch)).reason,'stale');
+    assert((await op(b,fresh,'heartbeat')).ok);
+  }
+  console.log('Reload vs new login x12, a stale reload never wins');
   const next=await claim(a);
   assert.equal(next.save_data.state.coins,73);
   assert((await op(a,next,'close',1,save(74))).ok);
@@ -237,6 +256,8 @@ async function browserTest(first, user, owner) {
         json={id:c.uid,app_metadata:{role:'tester'}};
       } else if(u.pathname==='/rest/v1/rpc/te8_claim') {
         json=await claim(c);d.claims++;d.opened=Date.now();
+      } else if(u.pathname==='/rest/v1/rpc/te8_resume') {
+        json=await resume(c,req.postDataJSON().p_epoch);
       } else if(u.pathname==='/rest/v1/rpc/te8_session') {
         const p=req.postDataJSON();
         if (p.p_op==='save' && d.hold) {

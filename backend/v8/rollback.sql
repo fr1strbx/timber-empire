@@ -17,8 +17,8 @@ end $$;
 drop trigger if exists te8_save_guard on public.game_saves;
 drop trigger if exists te8_report_guard on public.feedback_reports;
 drop trigger if exists te8_message_guard on public.feedback_messages;
-drop function if exists public.te8_claim(), public.te8_session(text,bigint,uuid,bigint,jsonb);
-drop function if exists te_v8.guard(),te_v8.check_write(boolean),te_v8.claim(),
+drop function if exists public.te8_claim(), public.te8_resume(bigint), public.te8_session(text,bigint,uuid,bigint,jsonb);
+drop function if exists te_v8.guard(),te_v8.check_write(boolean),te_v8.resume(bigint),te_v8.claim(),
   te_v8.command(text,bigint,uuid,bigint,jsonb),te_v8.valid_save(jsonb,jsonb),te_v8.auth_id();
 drop table if exists te_v8.leases;
 drop schema if exists te_v8;

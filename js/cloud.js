@@ -128,8 +128,19 @@ TE.Cloud = (function () {
 
   // Explicit release switch. The normal build must not require uninstalled RPCs.
   const useV8 = document.currentScript?.dataset.session === 'v8';
+  // Browser Duplicate copies history.state and sessionStorage. Only a real
+  // reload resumes the previous entry. Never store a lease token here.
+  const reloading = useV8 && performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  let previous = reloading ? history.state?.te8 : null;
+  function entryMarker(value) {
+    if (!useV8) return;
+    const state = {...history.state};
+    if (value) state.te8 = value;
+    else { delete state.te8; previous = null; }
+    history.replaceState(state, '');
+  }
   // Авторизация Supabase и право управлять игрой — разные вещи.
-  // Право выдаёт только te8_claim при входе/открытии. Оно не попадает
+  // Право выдаёт сервер при входе или подтверждённой перезагрузке. Оно не попадает
   // ни в localStorage, ни в сообщения соседним вкладкам, ни в снимок игры.
   const PING_MS = 5000, CHECK_MS = 12000, RPC_PATH = '/rest/v1/rpc/';
   let lease = null, seq = 0, ended = false, closing = false, blocked = false;
@@ -158,7 +169,7 @@ TE.Cloud = (function () {
     addEventListener(type, e => {
       if (!ended && (!lease || active())) return;
       e.stopImmediatePropagation();
-      if (e.cancelable && !e.ctrlKey && !e.metaKey) e.preventDefault();
+      if (e.cancelable && e.key !== 'F5' && !e.ctrlKey && !e.metaKey) e.preventDefault();
     }, { capture: true, passive: false });
   }
   function stopSession(reason) {
@@ -174,6 +185,12 @@ TE.Cloud = (function () {
     document.getElementById('clLightbox')?.remove();
     if (document.getElementById('adminModal')) closeModal('adminModal');
     if (reason === 'closed') return;
+    if (reason === 'stale' && useV8) {
+      // If the document is already unloading, the existing epoch still
+      // forces the server-side check on the next reload.
+      try { entryMarker({lost:true}); } catch {}
+      document.getElementById('authOverlay')?.remove();
+    }
     panel(reason === 'stale' ? 'Вы вошли под другой сессией' :
       reason === 'invalid' ? 'Не удалось подтвердить сохранение. Откройте игру снова.' :
       'Сессия истекла. Откройте игру снова.');
@@ -236,19 +253,23 @@ TE.Cloud = (function () {
   async function acquire() {
     const t = performance.now();
     let res;
-    try { res = await api(RPC_PATH + 'te8_claim', postJSON({})); }
-    catch (e) {
+    try {
+      res = previous ? await api(RPC_PATH + 'te8_resume', postJSON({p_epoch:previous.epoch}))
+        : await api(RPC_PATH + 'te8_claim', postJSON({}));
+    } catch (e) {
       // Only the initial missing endpoint is optional. Never retry a failed
       // session command as an unfenced write, including after a rollback.
-      if (e.status === 404 && e.code === 'PGRST202') return false;
+      if (!previous && e.status === 404 && e.code === 'PGRST202') return false;
       throw e;
     }
     const data = await res.json();
-    if (data?.mode === 'rest') return false;
+    if (previous && data?.reason === 'stale') { stopSession('stale'); return true; }
+    if (!previous && data?.mode === 'rest') return false;
     if (!data || data.ok !== true || !Number.isSafeInteger(data.epoch) || data.epoch < 1 || !data.token ||
         !Object.hasOwn(data, 'save_data') || data.user_id !== session.user.id || !data.feedback_id) {
       throw new Error('Сервер не подтвердил игровую сессию');
     }
+    entryMarker({uid:session.user.id,epoch:data.epoch});
     session.username = data.username || session.username;
     session.role = data.admin === true ? 'admin' : 'tester';
     if (channel) channel.postMessage({uid:session.user.id, epoch:data.epoch});
@@ -407,6 +428,7 @@ TE.Cloud = (function () {
       btn.disabled = true;
       try {
         const s = await authPost('password', { email: loginToEmail(login), password: pass });
+        entryMarker(null);
         writeSession(s, true);
         overlay.querySelector('#authPass').value = '';
         await afterLogin();
@@ -609,6 +631,7 @@ TE.Cloud = (function () {
       }
       if (ended) return 'Сессия завершена.';
       writeSession(fresh);
+      entryMarker(null);
       stopSession('closed');
       onStage && onStage('Начинаем заново…');
       try { sessionStorage.setItem('te_reset_done', '1'); } catch (e) { /* без тоста */ }
@@ -682,6 +705,7 @@ TE.Cloud = (function () {
       }
       // Other tabs may use the same GoTrue session. Never revoke their JWT.
       stopSession('closed');
+      entryMarker(null);
       writeSession(null);
       if (readSession()) panel('Вы вышли из игры. Откройте игру снова.');
       else location.reload();
@@ -1180,6 +1204,10 @@ TE.Cloud = (function () {
   function boot() {
     buildLogin();
     session = readSession();
+    if (previous && (previous.lost || previous.uid !== session?.user?.id)) {
+      stopSession('stale');
+      return;
+    }
     if (!session) { showForm(); return; }
     showBusy('Входим как «' + session.username + '»…');
     // A role read from localStorage cannot grant debug or admin controls.

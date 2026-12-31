@@ -99,6 +99,21 @@ begin
     'user_id',uid,'admin',coalesce(auth.jwt()#>>'{app_metadata,role}'='admin',false),'save_data',snap);
 end $$;
 
+-- Reload is a compare-and-claim, not a fresh entry. Keep the row locked
+-- until claim has rotated it, including when pagehide already sent close.
+create or replace function te_v8.resume(p_epoch bigint) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  sid uuid := te_v8.auth_id();
+begin
+  if uid is null or sid is null then raise insufficient_privilege; end if;
+  perform 1 from te_v8.leases
+    where user_id=uid and auth_id=sid and epoch=p_epoch and epoch>0 for update;
+  if not found then return jsonb_build_object('ok',false,'reason','stale'); end if;
+  return te_v8.claim();
+end $$;
+
 -- Match restoreGame(initialLoad): the nested era wins, not the materialized index
 -- or an inferred era from the presence of a particular sprite.
 create or replace function te_v8.valid_save(old_save jsonb, s jsonb) returns boolean
@@ -174,14 +189,16 @@ end $$;
 -- Only invoker wrappers are exposed by the Data API.
 create or replace function public.te8_claim() returns jsonb
 language sql volatile security invoker set search_path = '' as $$select te_v8.claim()$$;
+create or replace function public.te8_resume(p_epoch bigint) returns jsonb
+language sql volatile security invoker set search_path = '' as $$select te_v8.resume(p_epoch)$$;
 create or replace function public.te8_session(p_op text,p_epoch bigint,p_token uuid,p_seq bigint,p_save jsonb)
 returns jsonb language sql volatile security invoker set search_path = '' as $$
   select te_v8.command(p_op,p_epoch,p_token,p_seq,p_save)
 $$;
 revoke all on all functions in schema te_v8 from public,anon,authenticated;
-revoke all on function public.te8_claim(),public.te8_session(text,bigint,uuid,bigint,jsonb) from public,anon,authenticated;
+revoke all on function public.te8_claim(),public.te8_resume(bigint),public.te8_session(text,bigint,uuid,bigint,jsonb) from public,anon,authenticated;
 grant usage on schema te_v8 to authenticated;
-grant execute on function te_v8.claim(),te_v8.command(text,bigint,uuid,bigint,jsonb),te_v8.check_write(boolean),
-  public.te8_claim(),public.te8_session(text,bigint,uuid,bigint,jsonb) to authenticated;
+grant execute on function te_v8.claim(),te_v8.resume(bigint),te_v8.command(text,bigint,uuid,bigint,jsonb),te_v8.check_write(boolean),
+  public.te8_claim(),public.te8_resume(bigint),public.te8_session(text,bigint,uuid,bigint,jsonb) to authenticated;
 notify pgrst,'reload schema';
 commit;
